@@ -1,0 +1,194 @@
+schema: ula_demo_primitives_v1
+task: dump_bin_bigbin
+description: grasp the small desktop trash bin (handing off from right to left arm
+  via middle_slot if it starts on the right), lift it over the large dustbin on the
+  left, and tilt/shake to dump all garbage spheres into the dustbin without releasing
+  the bin
+geometry_schema_version: 1
+active_arms:
+- left
+- right
+task_intents:
+- place
+bindings:
+  object: deskbin
+  target: dustbin
+  source: explicit_specification
+stages:
+- id: right_000_move
+  primitive: move
+  arm: right
+  controller: traditional
+  executor: curobo
+  motion_role: approach
+  object: deskbin
+  depends_on: []
+  geometry:
+    demonstrated_relations:
+    - name: approach
+      reference: deskbin
+      controlled: right_ee
+      source: demo_dump_bin_bigbin_right_topdown
+      T_reference_controlled:
+      - - 1.7e-05
+        - -0.869677
+        - -0.49362
+        - 0.040696
+      - - -1.0e-06
+        - -0.49362
+        - 0.869677
+        - 0.02466
+      - - -1.0
+        - -1.5e-05
+        - -9.0e-06
+        - 0.260954
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+- id: right_001_grasp
+  primitive: grasp
+  arm: right
+  controller: vla
+  executor: local_policy
+  motion_role: grasp
+  object: deskbin
+  depends_on:
+  - right_000_move
+  geometry:
+    demonstrated_relations:
+    - name: precontact
+      reference: deskbin
+      controlled: right_ee
+      source: demo_dump_bin_bigbin_right_topdown
+      T_reference_controlled:
+      - - 1.7e-05
+        - -0.869677
+        - -0.49362
+        - 0.040696
+      - - -1.0e-06
+        - -0.49362
+        - 0.869677
+        - 0.02466
+      - - -1.0
+        - -1.5e-05
+        - -9.0e-06
+        - 0.260954
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+- id: right_002_place
+  primitive: place
+  arm: right
+  controller: traditional
+  executor: curobo
+  motion_role: place
+  object: deskbin
+  reference_name: middle_slot
+  gripper_open_value: 1.0
+  depends_on:
+  - right_001_grasp
+  geometry:
+    reusable_object_goal:
+    - - 1.0
+      - 0.0
+      - 0.0
+      - 0.0
+    - - 0.0
+      - 1.0
+      - 0.0
+      - 0.0
+    - - 0.0
+      - 0.0
+      - 1.0
+      - 0.0
+    - - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+    demonstrated_relations:
+    - name: goal
+      reference: middle_slot
+      controlled: deskbin
+      source: demo_dump_bin_bigbin_middle_handoff
+      T_reference_controlled:
+      - - 1.0
+        - 0.0
+        - 0.0
+        - 0.0
+      - - 0.0
+        - 1.0
+        - 0.0
+        - 0.0
+      - - 0.0
+        - 0.0
+        - 1.0
+        - 0.0
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+- id: left_000_move
+  primitive: move
+  arm: left
+  controller: traditional
+  executor: curobo
+  motion_role: approach
+  object: deskbin
+  depends_on: []
+  geometry:
+    demonstrated_relations:
+    - name: approach
+      reference: deskbin
+      controlled: left_ee
+      source: demo_dump_bin_bigbin_left_topdown
+      T_reference_controlled:
+      - - 1.7e-05
+        - -0.869677
+        - -0.49362
+        - -0.039497
+      - - -1.0e-06
+        - -0.49362
+        - 0.869677
+        - -0.023927
+      - - -1.0
+        - -1.5e-05
+        - -9.0e-06
+        - 0.258077
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+- id: left_001_grasp
+  primitive: grasp
+  arm: left
+  controller: vla
+  executor: local_policy
+  motion_role: grasp
+  object: deskbin
+  depends_on:
+  - left_000_move
+  geometry:
+    demonstrated_relations:
+    - name: precontact
+      reference: deskbin
+      controlled: left_ee
+      source: demo_dump_bin_bigbin_left_topdown
+      T_reference_controlled:
+      - - 1.7e-05
+        - -0.869677
+        - -0.49362
+        - -0.039497
+      - - -1.0e-06
+        - -0.49362
+        - 0.869677
+        - -0.023927
+      - - -1.0
+        - -1.5e-05
+        - -9.0e-06
+        - 0.258077
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0

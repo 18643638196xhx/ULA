@@ -378,3 +378,47 @@ def test_role_name_binding_is_generic_for_object_and_target_aliases():
     assert infer_bindings(
         'use the left arm to grasp the red block, handover it and place it on the blue pad',
         ['box', 'target_box'], None, None) == ('box', 'target_box')
+
+
+def test_dual_arm_dynamic_target_hold_binds_target_and_adds_place_dependency():
+    count = 180
+    left = track(count, -.2)
+    right = track(count, .2)
+    # Left arm grasps and lifts/positions dynamic target (skillet) without releasing
+    translate(left, 5, 25, [.02, .1, 0])
+    translate(left, 65, 80, [0, 0, .08])
+    translate(left, 85, 110, [.1, 0, -.03])
+    lg = aperture(count, [(45, 55, 0.)])
+    # Right arm grasps object (bread), lifts, and places onto lifted target at frame 145
+    translate(right, 5, 25, [-.02, .1, 0])
+    translate(right, 65, 80, [0, 0, .08])
+    translate(right, 115, 135, [-.25, 0, -.02])
+    rg = aperture(count, [(45, 55, 0.), (145, 155, 1.)])
+
+    skillet, bread = {}, {}
+    for frame in range(count):
+        T_l = pose_matrix(left[min(frame, count - 1) if frame >= 55 else 55])
+        T_l[:3, 3] += [0., 0., -.08]
+        skillet[frame] = T_l
+        T_r = pose_matrix(right[55 if frame < 55 else (frame if frame <= 145 else 145)])
+        T_r[:3, 3] += [0., 0., -.08]
+        bread[frame] = T_r
+
+    rule = compile_demo(
+        {'left': left, 'right': right}, {'left': lg, 'right': rg},
+        'place_bread_skillet', 'lift and hold the skillet while the other arm places bread into it',
+        object_name='bread', target='skillet',
+        visual=VisualTracks(poses={'bread': bread, 'skillet': skillet}, static_entities=[]),
+    )
+    all_leaves = list(leaves(rule['stages']))
+    left_stages = [s for s in all_leaves if s['arm'] == 'left']
+    right_stages = [s for s in all_leaves if s['arm'] == 'right']
+    assert all(s['object'] == 'skillet' for s in left_stages)
+    assert all(s['object'] == 'bread' for s in right_stages)
+    left_moves = [s for s in left_stages if s['primitive'] == 'move' and s.get('gripper_state') == 'closed_candidate']
+    assert left_moves
+    last_rel = next(r for r in left_moves[-1]['geometry']['demonstrated_relations'] if r['name'] == 'held_transport')
+    assert last_rel['reference'] == 'workspace_origin' and last_rel['controlled'] == 'skillet'
+    place_group = next(s for s in rule['stages'] if s['primitive'] == 'place')
+    assert place_group['arm'] == 'right'
+    assert [left_moves[-1]['id'], place_group['children'][0]['id']] in rule['execution_graph']['edges']

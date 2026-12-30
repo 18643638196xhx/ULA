@@ -1,0 +1,143 @@
+schema: ula_demo_primitives_v1
+task: rotate_qrcode
+description: pick up the QR code sign, rotate it to face forward, and place it back
+  on the table
+geometry_schema_version: 1
+active_arms:
+- right
+bindings:
+  object: qrcode
+  target: table
+  object_arm: right
+stages:
+- id: qrcode_approach
+  primitive: move
+  arm: right
+  object: qrcode
+  reference: qrcode
+  controller: traditional
+  depends_on: []
+  geometry:
+    demonstrated_relations:
+    - name: approach
+      reference: qrcode
+      controlled: recorded_ee
+      T_reference_controlled:
+      - - -0.017594987342957398
+        - 0.04893628307997714
+        - -0.9986469128869914
+        - 0.007835462422152828
+      - - 0.27476239502063693
+        - -0.9601110179117586
+        - -0.05188891564651286
+        - -0.05114740915086738
+      - - -0.961351154731155
+        - -0.2753036023788352
+        - 0.00344729086552897
+        - 0.2532399562902141
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+- id: qrcode_grasp
+  primitive: grasp
+  arm: right
+  object: qrcode
+  reference: qrcode
+  controller: vla
+  executor: local_policy
+  depends_on:
+  - qrcode_approach
+  geometry:
+    demonstrated_relations:
+    - name: precontact
+      reference: qrcode
+      controlled: recorded_ee
+      T_reference_controlled:
+      - - -0.017594987342957398
+        - 0.04893628307997714
+        - -0.9986469128869914
+        - 0.007835462422152828
+      - - 0.27476239502063693
+        - -0.9601110179117586
+        - -0.05188891564651286
+        - -0.05114740915086738
+      - - -0.961351154731155
+        - -0.2753036023788352
+        - 0.00344729086552897
+        - 0.2532399562902141
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+    - name: attachment
+      reference: recorded_ee
+      controlled: qrcode
+      T_reference_controlled:
+      - - -0.01651027074750938
+        - 0.273691587886796
+        - -0.9616757903159713
+        - 0.2091300448224237
+      - - 0.05448453136610365
+        - -0.9601315770567669
+        - -0.2741875098911353
+        - 0.020003628229685246
+      - - -0.9983781081342177
+        - -0.05692336478538112
+        - 0.0009400743855835323
+        - 0.003623757971131625
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+- id: qrcode_place
+  primitive: place
+  arm: right
+  object: qrcode
+  reference: table
+  controller: traditional
+  depends_on:
+  - qrcode_grasp
+  geometry:
+    gripper_open_value: 1.0
+    demonstrated_relations:
+    - name: goal
+      reference: table
+      controlled: qrcode
+      T_reference_controlled:
+      - - -0.9988069729361013
+        - -0.048784686106126844
+        - 0.002164535919932796
+        - 0.2044884551929593
+      - - 0.04881388914581839
+        - -0.9986708911483414
+        - 0.016542533041735644
+        - -0.14263552765696977
+      - - 0.001354636734240545
+        - 0.016628456768559126
+        - 0.9998608200068719
+        - 0.009072649797138066
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+    - name: place_ee
+      reference: table
+      controlled: recorded_ee
+      T_reference_controlled:
+      - - 0.0010570335512618545
+        - -0.008173300952281443
+        - 0.9999660393391443
+        - 0.20080725848674774
+      - - -0.2900423060374868
+        - 0.9569793036112058
+        - 0.008128540352888292
+        - -0.1011514812707901
+      - - -0.9570132409682368
+        - -0.29004104814897347
+        - -0.0013590438243578085
+        - 0.2150196699208904
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0

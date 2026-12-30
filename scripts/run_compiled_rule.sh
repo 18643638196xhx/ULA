@@ -6,11 +6,11 @@ PI_ROOT=${ULA_ROOT}/external/pi05
 CACHE_ROOT=${ULA_ROOT}/.runtime_cache
 export CUDA_VISIBLE_DEVICES=${GPU:-0}
 export HANDOVER_VISION_GPU=${HANDOVER_VISION_GPU:-${GPU:-0}}
-export CUDA_HOME=/usr/local/cuda-12.4
+export CUDA_HOME=/usr/local/cuda-12.8
 export CUDA_PATH=${CUDA_HOME}
 export CUDACXX=${CUDA_HOME}/bin/nvcc
-export PATH=${CUDA_HOME}/bin:${PATH}
-export LD_LIBRARY_PATH=/usr/local/cuda-12.4/lib64:/home/xuhuixin/miniconda3/envs/RoboTwin/lib:/usr/lib/x86_64-linux-gnu:/usr/lib
+export PATH=${CUDA_HOME}/bin:${ULA_ROOT}/external/pi05/.venv/bin:${PATH}
+export LD_LIBRARY_PATH=${CUDA_HOME}/lib64:/usr/lib/x86_64-linux-gnu:/usr/lib
 export PYTHONPATH=${ROBOTWIN_ROOT}/envs/curobo/src:${ULA_ROOT}:${ROBOTWIN_ROOT}:${PI_ROOT}:${PI_ROOT}/src
 export PYTHONDONTWRITEBYTECODE=1
 export PYTHONUNBUFFERED=1
@@ -28,7 +28,7 @@ export NUMBA_CACHE_DIR=${CACHE_ROOT}/numba
 export MPLCONFIGDIR=${CACHE_ROOT}/matplotlib
 export XDG_CACHE_HOME=${CACHE_ROOT}/xdg
 export TMPDIR=${CACHE_ROOT}/tmp
-export VK_ICD_FILENAMES=/etc/vulkan/icd.d/nvidia_icd.json
+export VK_ICD_FILENAMES=/etc/vulkan/icd.d/my_nvidia_icd.json
 export WORLDLA_SKIP_ACTION_RENDER=1
 mkdir -p "${TMPDIR}" "${MPLCONFIGDIR}" "${JAX_COMPILATION_CACHE_DIR}" "${OPENPI_DATA_HOME}" "${TORCH_EXTENSIONS_DIR}"
 unset LD_PRELOAD

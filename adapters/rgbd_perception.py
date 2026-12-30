@@ -89,6 +89,31 @@ class GroundedPointCloudPerception(GroundedFoundationPerception):
         self.load_timings_s["sam2_load"] = time.perf_counter()-stage
         self.load_timings_s["model_stack_load_total"] = time.perf_counter()-start
 
+    def _segment_both(self, rgb, boxes):
+        """对 cup / coaster 两个框分别做 SAM 分割。
+
+        该方法在原实现中被调用（estimate() 里 cup_only=False 分支），
+        但定义在重构中丢失，导致 PillbottleVision 抛
+        AttributeError: 'PillbottleVision' object has no attribute '_segment_both'。
+        这里按 _refine_cup_mask 的调用方式补回，接口与调用点一致。
+        """
+        h, w = rgb.shape[:2]
+        out = {}
+        with self.torch.inference_mode(), self.torch.autocast("cuda", dtype=self.torch.bfloat16):
+            self.sam.set_image(np.ascontiguousarray(rgb))
+            for key in ("cup", "coaster"):
+                box = boxes.get(key) if isinstance(boxes, dict) else None
+                if box is None:
+                    out[key] = np.zeros((h, w), dtype=bool)
+                    continue
+                masks, scores, _ = self.sam.predict(box=np.asarray(box, dtype=float),
+                                                    multimask_output=True)
+                cands = np.asarray(masks).reshape(-1, h, w).astype(bool)
+                sc = np.asarray(scores).reshape(-1)
+                valid = [i for i, m in enumerate(cands) if m.any()]
+                out[key] = cands[max(valid, key=lambda i: float(sc[i]))] if valid else np.zeros((h, w), dtype=bool)
+        return out
+
     def _refine_cup_mask(self, rgb, box, point_xy=None, mask_validator=None):
         """A different SAM prompt on a cup ROI, not a robot/color point filter."""
         h, w = rgb.shape[:2]

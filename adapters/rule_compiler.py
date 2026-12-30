@@ -43,6 +43,7 @@ class CompiledStage:
     motion_delta_xyz_m: tuple[float, float, float] | None = None
     relative_rotation: list[list[float]] | None = None
     relative_rotation_role: str | None = None
+    principal_axis_alignment: str | None = None
     requires_runtime_tool_frame_reconciliation: bool = True
     child_ids: tuple[str, ...] = ()
 
@@ -249,11 +250,12 @@ def compile_demo_rule(
             role = "handover"
         elif primitive == "place":
             role = "place"
+            raw_goal = s.get("object_goal") if isinstance(s.get("object_goal"), Mapping) else {}
             if obj_goal is not None and "goal" not in rels:
                 rels["goal"] = CompiledRelation(
                     name="goal",
-                    reference=str(bindings.get("target") or "target"),
-                    controlled=str(bindings.get("object") or "object"),
+                    reference=str(raw_goal.get("reference") or bindings.get("target") or "target"),
+                    controlled=str(raw_goal.get("object") or bindings.get("object") or "object"),
                     frame=demo_frames[1],
                     T_reference_controlled=obj_goal,
                     source="compiled_place_goal",
@@ -304,6 +306,7 @@ def compile_demo_rule(
                 motion_delta_xyz_m=delta_xyz,
                 relative_rotation=rel_rot,
                 relative_rotation_role=rel_rot_role,
+                principal_axis_alignment=(str((s.get("geometry") or {}).get("principal_axis_alignment") or "") or None),
                 requires_reconcile=bool((s.get("geometry") or {}).get("requires_runtime_tool_frame_reconciliation", True)),
                 child_ids=tuple(str(c["id"]) for c in (s.get("children") or [])),
             )
@@ -393,6 +396,7 @@ def compile_demo_rule(
             motion_delta_xyz_m=e["motion_delta_xyz_m"],
             relative_rotation=e["relative_rotation"],
             relative_rotation_role=e["relative_rotation_role"],
+            principal_axis_alignment=e["principal_axis_alignment"],
             requires_runtime_tool_frame_reconciliation=e["requires_reconcile"],
             child_ids=e["child_ids"],
         )

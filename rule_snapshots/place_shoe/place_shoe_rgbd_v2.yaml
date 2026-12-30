@@ -1,0 +1,144 @@
+schema: ula_demo_primitives_v1
+task: place_shoe
+description: grasp the shoe and place it neatly onto the blue mat facing the demonstrated
+  direction
+geometry_schema_version: 1
+active_arms:
+- left
+- right
+bindings:
+  object: shoe
+  target: target_block
+  object_arm: left
+stages:
+- id: place_shoe
+  primitive: place
+  arm: left
+  object: shoe
+  reference: target_block
+  controller: vla
+  executor: local_policy
+  depends_on: []
+  geometry:
+    gripper_open_value: 1.0
+    demonstrated_relations:
+    - name: left_approach
+      reference: shoe
+      controlled: recorded_ee
+      T_reference_controlled:
+      - - -0.08669030401556935
+        - 0.03263328677885703
+        - -0.9957006878493642
+        - 0.012372973384685584
+      - - 0.0006892160194527213
+        - -0.9994611546851314
+        - -0.03281653937791551
+        - -0.004082382440672633
+      - - -0.9962350707393142
+        - -0.0035311286400562247
+        - 0.08662109996739073
+        - 0.27608783143335036
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+    - name: right_approach
+      reference: shoe
+      controlled: recorded_ee
+      T_reference_controlled:
+      - - -0.0013417978425027917
+        - 0.010306363378078078
+        - 0.9999459877675735
+        - 0.006750411231344677
+      - - 0.0010945817476589951
+        - 0.9999463040439094
+        - -0.010304897851153176
+        - -0.00817699227384161
+      - - -0.9999985007335497
+        - 0.0010806955371513438
+        - -0.0013530069506230702
+        - 0.27678147625780924
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+    - name: left_attachment
+      reference: recorded_ee
+      controlled: shoe
+      T_reference_controlled:
+      - - -0.08869991676768994
+        - 0.0006315000041622782
+        - -0.9960581940695782
+        - 0.17496234871242733
+      - - 0.032744421238909784
+        - -0.9994574545141592
+        - -0.0035495765671460055
+        - -0.0030576879558347203
+      - - -0.995520028750368
+        - -0.032930196231148415
+        - 0.08863111492610455
+        - -0.0358682002465702
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+    - name: right_attachment
+      reference: recorded_ee
+      controlled: shoe
+      T_reference_controlled:
+      - - 0.001041801110302799
+        - 0.00013753644026286838
+        - -0.9999994478669347
+        - 0.17762606642529766
+      - - 0.013559326136250294
+        - 0.9999080566117108
+        - 0.00015164999945120478
+        - 0.016059883087938875
+      - - 0.9999075253868117
+        - -0.013559476638835916
+        - 0.001039840422129661
+        - -0.004482264329189634
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+    - name: left_goal
+      reference: target_block
+      controlled: shoe
+      T_reference_controlled:
+      - - 0.9999539302926654
+        - -0.00959881723189275
+        - 0.0
+        - -0.005454771162333699
+      - - 0.00959881723189275
+        - 0.9999539302926654
+        - 0.0
+        - -0.003651534982051119
+      - - 0.0
+        - 0.0
+        - 1.0
+        - 0.004268489954080135
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+    - name: right_goal
+      reference: target_block
+      controlled: shoe
+      T_reference_controlled:
+      - - 0.9998036969388843
+        - 0.01981331843330842
+        - 0.0
+        - -0.0016335546493235105
+      - - -0.01981331843330842
+        - 0.9998036969388843
+        - 0.0
+        - 0.0037824371858420636
+      - - 0.0
+        - 0.0
+        - 1.0
+        - 0.003385641472459233
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0

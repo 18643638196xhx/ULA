@@ -1,0 +1,206 @@
+schema: ula_demo_primitives_v1
+task: place_dual_shoes
+description: demonstration-extracted dual-arm shoe placement into shoe box
+geometry_schema_version: 1
+source_demo:
+  seed: 0
+  task_config: demo_clean
+  frames: 204
+  official_success: true
+  uses_CAD: false
+  uses_actor_pose: false
+active_arms:
+- left
+- right
+bindings:
+  object: left_shoe
+  target: shoe_box
+  object_arm: left
+stages:
+- id: place_dual_shoes
+  primitive: place
+  arm: left
+  object: left_shoe
+  reference: shoe_box
+  controller: vla
+  executor: local_policy
+  depends_on: []
+  geometry:
+    gripper_open_value: 1.0
+    demonstrated_relations:
+    - name: left_approach
+      reference: left_shoe
+      controlled: recorded_ee
+      frame: 37
+      T_reference_controlled:
+      - - -0.026837061875611953
+        - -0.000512308345848359
+        - -0.9996396899133424
+        - -0.005806101237888883
+      - - 0.0016136139897342308
+        - -0.9999985880627611
+        - 0.0004691720114230388
+        - -0.00036844945375621996
+      - - -0.9996385188455759
+        - -0.0016004413900368442
+        - 0.02683785065127886
+        - 0.26009384303809413
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      source: synchronous_RGBD_demo
+    - name: left_attachment
+      reference: recorded_ee
+      controlled: left_shoe
+      frame: 56
+      T_reference_controlled:
+      - - -0.02675767210387988
+        - 0.0018349793245247092
+        - -0.999640265212671
+        - 0.17302979718002687
+      - - -0.0028931660319502874
+        - -0.9999942691681442
+        - -0.0017581869015326492
+        - 0.00047167261084227197
+      - - -0.999637762679008
+        - 0.0028450802708743926
+        - 0.02676282766001146
+        - -0.010524776623736479
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      source: synchronous_RGBD_demo
+    - name: left_preplace
+      reference: shoe_box
+      controlled: left_shoe
+      frame: 94
+      T_reference_controlled:
+      - - 0.7226147801848224
+        - 0.6912275008182103
+        - 0.005693994296817286
+        - -0.13046243717185618
+      - - -0.690943426049391
+        - 0.7220231145354505
+        - 0.03577434940928311
+        - 0.07137569927155925
+      - - 0.020617018639241144
+        - -0.0297853015619929
+        - 0.9993436717932875
+        - 0.1327248783895041
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      source: synchronous_RGBD_demo
+    - name: left_goal
+      reference: shoe_box
+      controlled: left_shoe
+      frame: 130
+      T_reference_controlled:
+      - - 0.9999563674129095
+        - -0.005153777088325096
+        - -0.007791139332738121
+        - 0.011660729124458506
+      - - 0.005160068976755144
+        - 0.9999863765284575
+        - 0.000787683719197007
+        - -0.03860450046197536
+      - - 0.007786973644068085
+        - -0.0008278521668831601
+        - 0.9999693383810606
+        - 0.07085717531884206
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      source: synchronous_RGBD_demo
+    - name: right_approach
+      reference: right_shoe
+      controlled: recorded_ee
+      frame: 37
+      T_reference_controlled:
+      - - -0.02649789603341613
+        - -0.03111150530655448
+        - -0.9991646189409241
+        - -0.006065262910722721
+      - - -0.0005357132254196732
+        - -0.999514994267323
+        - 0.03113662226596399
+        - 0.008614011498341567
+      - - -0.9996487255617056
+        - 0.0013603206803734502
+        - 0.026468377557080758
+        - 0.2602324238371969
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      source: synchronous_RGBD_demo
+    - name: right_attachment
+      reference: recorded_ee
+      controlled: right_shoe
+      frame: 56
+      T_reference_controlled:
+      - - -0.023776417088296635
+        - 0.0005235651400431308
+        - -0.9997171639368745
+        - 0.17247093846716255
+      - - -0.031359140158900074
+        - -0.9995081564865167
+        - 0.00022236326037236803
+        - 0.007534462013108756
+      - - -0.9992253431128225
+        - 0.03135555766477824
+        - 0.023781141364386745
+        - -0.011032882408662771
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      source: synchronous_RGBD_demo
+    - name: right_preplace
+      reference: shoe_box
+      controlled: right_shoe
+      frame: 155
+      T_reference_controlled:
+      - - 0.681025739979747
+        - 0.732078298854642
+        - -0.016288211415982055
+        - 0.1672780015274763
+      - - -0.7312688661708222
+        - 0.6810927980355107
+        - 0.03685710017621366
+        - 0.09265029437259303
+      - - 0.038076066686022855
+        - -0.013189572026897677
+        - 0.9991877943287082
+        - 0.1313823467009102
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      source: synchronous_RGBD_demo
+    - name: right_goal
+      reference: shoe_box
+      controlled: right_shoe
+      frame: 193
+      T_reference_controlled:
+      - - 0.999527827125453
+        - -0.030406867700873648
+        - -0.00442099519249761
+        - 0.010175551942034067
+      - - 0.03042455279377941
+        - 0.9995291040466797
+        - 0.003989580296246453
+        - 0.03443262135089885
+      - - 0.004297602723501769
+        - -0.0041222033262849
+        - 0.9999822688680874
+        - 0.0700891636444938
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      source: synchronous_RGBD_demo

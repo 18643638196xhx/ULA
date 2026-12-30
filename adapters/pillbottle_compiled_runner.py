@@ -68,6 +68,79 @@ def _closure_attachment_for_arm(
     }
 
 
+def _rollout_independent_grasps(
+    task, policy, max_steps, closed_threshold, minimum_opening, maximum_opening,
+    opening_delta_tol, stable_steps, abort_on_empty_close_steps, object_poses,
+):
+    getters = {arm: getattr(task.robot, f"get_{arm}_arm_real_jointState") for arm in ("left", "right")}
+    initial = {arm: getter() for arm, getter in getters.items()}
+    split = len(initial["left"])
+    arm_slices = {"left": slice(0, split), "right": slice(split, split + len(initial["right"]))}
+    results = {arm: {"commands": [], "physical_grasp_confirmed": False, "uses_object_truth": False,
+                     "stop_reason": "fixed_action_budget"} for arm in getters}
+    hold, previous, runs, empty_runs, anchors = {}, {}, dict.fromkeys(getters, 0), dict.fromkeys(getters, 0), {}
+    original_action, original_limit = task.take_action, task.step_lim
+    start = int(task.take_action_cnt)
+    task.step_lim = start + max_steps
+
+    def action(values, action_type="qpos"):
+        if task.take_action_cnt >= task.step_lim:
+            return
+        if action_type != "qpos":
+            raise ValueError("Independent grasp requires joint-space WorldLA actions")
+        command = np.asarray(values).copy()
+        for arm, joints in hold.items():
+            command[arm_slices[arm]] = joints
+        original_action(command, action_type)
+        for arm, record in results.items():
+            if arm in hold:
+                continue
+            cmd = float(command[arm_slices[arm]][-1])
+            opening = float(measured_gripper_opening(task.robot, arm))
+            sample = {"step": int(task.take_action_cnt), arm: cmd, "measured_opening": opening,
+                      f"{arm}_ee_pose": list(task.get_arm_pose(arm))}
+            record["commands"].append(sample)
+            record.update(final_gripper_cmd=cmd, final_measured_opening=opening)
+            if cmd < closed_threshold and minimum_opening <= opening <= maximum_opening:
+                stable = arm in previous and abs(previous[arm] - opening) <= opening_delta_tol
+                if not stable:
+                    anchors[arm] = sample
+                runs[arm] = runs[arm] + 1 if stable else 1
+                previous[arm] = opening
+            else:
+                runs[arm] = 0
+                previous.pop(arm, None)
+            if runs[arm] >= stable_steps:
+                closure = anchors[arm]
+                record.update(physical_grasp_confirmed=True, closure_sample=closure,
+                              stop_reason="physical_gripper_blocked_stable")
+                if object_poses is not None and arm in object_poses:
+                    closure_ee = pose_wxyz_to_matrix(closure[f"{arm}_ee_pose"])
+                    record["closure_attachment"] = np.linalg.solve(closure_ee, object_poses[arm]).tolist()
+                hold[arm] = [*getters[arm]()[:-1], cmd]
+            empty_runs[arm] = empty_runs[arm] + 1 if cmd < closed_threshold and opening < minimum_opening else 0
+            if abort_on_empty_close_steps is not None and empty_runs[arm] >= abort_on_empty_close_steps:
+                record["stop_reason"] = "empty_close_aborted"
+                hold[arm] = [*getters[arm]()[:-1], cmd]
+        if len(hold) == len(results):
+            task.step_lim = int(task.take_action_cnt)
+
+    task.take_action = action
+    try:
+        policy.reset()
+        while task.take_action_cnt < task.step_lim:
+            before = task.take_action_cnt
+            policy.step(task, task.get_obs())
+            if task.take_action_cnt == before:
+                raise RuntimeError("WorldLA executed no action during grasp")
+    finally:
+        task.take_action = original_action
+        task.step_lim = original_limit
+    for record in results.values():
+        record["vla_steps"] = int(task.take_action_cnt) - start
+    return results
+
+
 def _rollout_worldla_grasp(
     task: Any,
     policy: WorldLA,
@@ -82,8 +155,18 @@ def _rollout_worldla_grasp(
     abort_on_empty_close_steps: int | None = None,
     bimanual: bool = False,
     max_thin_grasp_ee_z: float | None = None,
+    dual_independent: bool = False,
+    initial_object_poses: dict[str, np.ndarray] | None = None,
 ) -> dict[str, Any]:
     """Run WorldLA locally for grasp and stop once physical gripper encoder confirms hold."""
+    if dual_independent:
+        if bimanual:
+            raise ValueError("Independent grasp and shared-object grasp are mutually exclusive")
+        return _rollout_independent_grasps(
+            task, policy, max_steps, closed_threshold, minimum_blocked_opening,
+            maximum_blocked_opening, opening_delta_tol, stable_blocked_steps,
+            abort_on_empty_close_steps, initial_object_poses,
+        )
     start = int(task.take_action_cnt)
     old_limit = task.step_lim
     task.step_lim = start + int(max_steps)
@@ -97,7 +180,10 @@ def _rollout_worldla_grasp(
 
     def wrapped_action(values, *a, **kw):
         nonlocal blocked_run, empty_close_run, prev_opening, stop_reason, grasp_confirmed
+        _ta = time.perf_counter()
         original(values, *a, **kw)
+        if timing_on:
+            t_action[0] += time.perf_counter() - _ta
         l_cmd = float(task.robot.get_left_gripper_val())
         r_cmd = float(task.robot.get_right_gripper_val())
         if bimanual:
@@ -165,11 +251,23 @@ def _rollout_worldla_grasp(
             task.step_lim = int(task.take_action_cnt)
 
     task.take_action = wrapped_action
+    timing_on = os.environ.get("ULA_VLA_TIMING") == "1"
+    t_action = [0.0]
+    t_obs = 0.0
+    t_policy = 0.0
     try:
         policy.reset()
         while task.take_action_cnt < task.step_lim:
             before = int(task.take_action_cnt)
-            policy.step(task, task.get_obs())
+            if timing_on:
+                _t = time.perf_counter()
+                obs = task.get_obs()
+                t_obs += time.perf_counter() - _t
+                _t = time.perf_counter()
+                policy.step(task, obs)
+                t_policy += time.perf_counter() - _t
+            else:
+                policy.step(task, task.get_obs())
             print(f"[worldla-grasp-{arm}] step={task.take_action_cnt - start}/{max_steps}", flush=True)
             if int(task.take_action_cnt) == before:
                 raise RuntimeError("WorldLA executed no action during grasp")
@@ -177,6 +275,13 @@ def _rollout_worldla_grasp(
         task.take_action = original
         task.step_lim = old_limit
 
+    if timing_on:
+        _steps = int(task.take_action_cnt) - start
+        print(
+            "[vla-timing] steps=%d get_obs=%.1fs policy_step=%.1fs action_exec=%.1fs"
+            % (_steps, t_obs, t_policy, t_action[0]),
+            flush=True,
+        )
     final_cmd = float(task.robot.get_left_gripper_val() if arm == "left" else task.robot.get_right_gripper_val())
     final_opening = float(measured_gripper_opening(task.robot, arm))
     return {
@@ -268,6 +373,7 @@ def run_pillbottle_compiled_episodes(
     mod = _load_pillbottle_script()
     from types import SimpleNamespace
     from envs.move_pillbottle_pad import move_pillbottle_pad
+    from envs.utils.create_actor import UnStableError
 
     fake_args = SimpleNamespace(
         task_config=task_config_name,
@@ -300,15 +406,31 @@ def run_pillbottle_compiled_episodes(
     policy = WorldLA(ULA_ROOT, worldla_model_dir, worldla_asset_checkpoint, chunk_steps=10)
 
     rows: list[dict[str, Any]] = []
+    next_seed = seed
     try:
         for ep_idx in range(episodes):
-            ep_seed = seed + ep_idx
+            t0 = time.perf_counter()
+            ep_seed = next_seed
+            while True:
+                task = move_pillbottle_pad()
+                try:
+                    task.setup_demo(now_ep_num=ep_idx, seed=ep_seed, **cfg)
+                    next_seed = ep_seed + 1
+                    break
+                except Exception as exc:  # 按类名判定，跨模块类对象可能不一致
+                    if type(exc).__name__ != "UnStableError":
+                        raise
+                    print(f"[move_pillbottle_pad] ep={ep_idx} seed={ep_seed} UnStableError ({exc}), skipping seed", flush=True)
+                    try:
+                        task.close_env()
+                    except Exception:
+                        pass
+                    ep_seed += 1
+                    if ep_seed > seed + episodes + 120:
+                        raise
             ep_dir = output_dir / f"episode_{ep_idx:03d}_seed{ep_seed}"
             ep_dir.mkdir(parents=True, exist_ok=True)
-            t0 = time.perf_counter()
-            task = move_pillbottle_pad()
             try:
-                task.setup_demo(now_ep_num=ep_idx, seed=ep_seed, **cfg)
                 task.step_lim = max(400, pickup_steps + 200)
                 if not task.get_instruction():
                     task.set_instruction(fake_args.instruction)

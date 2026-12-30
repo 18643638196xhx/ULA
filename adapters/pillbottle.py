@@ -5,6 +5,7 @@ RGB-D/ICP/placement utilities; they mean bottle/pad here, not cup assets.
 """
 
 import os
+from pathlib import Path
 import time
 from types import SimpleNamespace
 
@@ -22,6 +23,12 @@ from adapters.approach_geometry import GeometryApproachConfig, generate_bounds_c
 from adapters.adaptive_interaction import measured_resolution
 from adapters.demo_relative_approach import load_demo_approach_prior, prepend_demo_candidates
 from adapters.pillbottle_control import audit_topp, robot_state, settle_at_target
+from adapters.tabletop_template_matching import match_initial_templates
+
+
+PILLBOTTLE_TEMPLATE_PATH = (
+    Path(__file__).resolve().parents[1] / "derived/pointcloud_templates/move_pillbottle_pad/template.npz"
+)
 
 
 def projected_object_prompt(points, camera, *, displacement=None, padding_px=8):
@@ -100,11 +107,13 @@ class PillbottleVision(GroundedPointCloudPerception):
         super().__init__(root)
         self.prompts = dict(cup=object_prompt, coaster=target_prompt)
 
-    def _detect_both(self, rgb):
+    def _detect_both(self, rgb, *, include_bottle=True, include_pad=True):
         # Query each semantic class separately; the cup implementation's phrase
         # matcher deliberately recognizes only the literal words cup/coaster.
         selected = {}
         for key, prompt in self.prompts.items():
+            if (key == "cup" and not include_bottle) or (key == "coaster" and not include_pad):
+                continue
             found, scores, _ = self._run_dino(rgb, f"{prompt} .")
             if not len(found):
                 raise RuntimeError(f"GroundingDINO did not detect {prompt!r}")
@@ -118,6 +127,23 @@ class PillbottleVision(GroundedPointCloudPerception):
 
         start = time.perf_counter()
         rgb = np.ascontiguousarray(rgb[..., :3], dtype=np.uint8)
+        matches = {}
+        template_error = None
+        if target_only or not cup_only:
+            targets = ("pad",) if target_only else ("pillbottle", "pad")
+            try:
+                matches = match_initial_templates(
+                    depth, intrinsic, world_to_camera, PILLBOTTLE_TEMPLATE_PATH, targets,
+                )
+            except (ValueError, RuntimeError) as error:
+                template_error = str(error)
+        bottle_match = matches.get("pillbottle")
+        pad_match = matches.get("pad")
+        if target_only and pad_match is not None:
+            return SimpleNamespace(cup_bounds_world=np.full((2, 3), np.nan),
+                cup_points_world=np.empty((0, 3)), coaster_world_center=pad_match.center,
+                observation_audit=dict(target_only=True, uses_object_truth=False, pad_template=pad_match.audit),
+                timings_s=dict(perception_total=time.perf_counter()-start))
         if target_only:
             found, scores, _ = self._run_dino(rgb, f"{self.prompts['coaster']} .")
             if not len(found):
@@ -131,7 +157,8 @@ class PillbottleVision(GroundedPointCloudPerception):
             centre = robust_mask_center_world(mask, depth_to_metres(depth), intrinsic, world_to_camera)
             return SimpleNamespace(cup_bounds_world=np.full((2, 3), np.nan),
                 cup_points_world=np.empty((0, 3)), coaster_world_center=centre,
-                observation_audit=dict(target_only=True, uses_object_truth=False),
+                observation_audit=dict(target_only=True, uses_object_truth=False,
+                                       template_error=template_error),
                 timings_s=dict(perception_total=time.perf_counter()-start))
         stage = time.perf_counter()
         if object_roi_xyxy is not None:
@@ -148,18 +175,28 @@ class PillbottleVision(GroundedPointCloudPerception):
             index = int(np.argmax(scores.detach().cpu().numpy().reshape(-1)))
             boxes = dict(cup=self._xyxy(found[index].detach().cpu().numpy(), rgb.shape[1], rgb.shape[0]))
         else:
-            boxes = self._detect_both(rgb)
-        self.torch.cuda.synchronize()
+            boxes = self._detect_both(
+                rgb, include_bottle=bottle_match is None, include_pad=pad_match is None,
+            ) if bottle_match is None or pad_match is None else {}
+        if boxes:
+            self.torch.cuda.synchronize()
         timings = dict(detection=time.perf_counter()-stage)
         stage = time.perf_counter()
-        if cup_only:
+        masks = {}
+        if len(boxes) == 2:
+            masks = self._segment_both(rgb, boxes)
+        elif boxes:
+            key, box = next(iter(boxes.items()))
             with self.torch.inference_mode(), self.torch.autocast("cuda", dtype=self.torch.bfloat16):
                 self.sam.set_image(rgb)
-                values, _, _ = self.sam.predict(box=np.asarray([boxes["cup"]]), multimask_output=False)
-            mask = np.asarray(values).reshape(-1, *rgb.shape[:2])[0].astype(bool)
-            masks = dict(cup=mask, coaster=np.zeros_like(mask))
-        else:
-            masks = self._segment_both(rgb, boxes)
+                values, _, _ = self.sam.predict(box=np.asarray([box]), multimask_output=False)
+            masks[key] = np.asarray(values).reshape(-1, *rgb.shape[:2])[0].astype(bool)
+        if bottle_match is not None:
+            masks["cup"] = bottle_match.mask
+        if pad_match is not None:
+            masks["coaster"] = pad_match.mask
+        elif cup_only:
+            masks["coaster"] = np.zeros_like(masks["cup"])
 
         def measure(mask):
             bounds, audit, points = estimate_visible_bounds(mask, masks["coaster"], depth,
@@ -170,7 +207,7 @@ class PillbottleVision(GroundedPointCloudPerception):
                 cup_mask_bbox_pixels=[int(cols.min()), int(rows.min()), int(cols.max()), int(rows.max())])
             return SimpleNamespace(cup_bounds_world=bounds, cup_points_world=points, observation_audit=audit)
 
-        if refine_cup:
+        if refine_cup and bottle_match is None:
             seed = None if object_point_xy is None else np.asarray(object_point_xy, dtype=float)
             try:
                 initial = measure(masks["cup"])
@@ -185,15 +222,26 @@ class PillbottleVision(GroundedPointCloudPerception):
                 except (RuntimeError, ValueError):
                     return False
             masks["cup"] = self._refine_cup_mask(rgb, boxes["cup"], seed, valid)
-        self.torch.cuda.synchronize()
+        if boxes:
+            self.torch.cuda.synchronize()
         timings["segmentation"] = time.perf_counter()-stage
         stage = time.perf_counter()
         result = measure(masks["cup"])
-        result.coaster_world_center = (np.full(3, np.nan) if cup_only else robust_mask_center_world(
-            masks["coaster"], depth_to_metres(depth), intrinsic, world_to_camera))
+        if pad_match is not None:
+            result.coaster_world_center = pad_match.center
+            result.observation_audit["pad_template"] = pad_match.audit
+        else:
+            result.coaster_world_center = (np.full(3, np.nan) if cup_only else robust_mask_center_world(
+                masks["coaster"], depth_to_metres(depth), intrinsic, world_to_camera))
+        if bottle_match is not None:
+            result.observation_audit["bottle_template"] = bottle_match.audit
+        if template_error is not None:
+            result.observation_audit["template_error"] = template_error
+        variant = ("demo_pointcloud" if bottle_match is not None else
+                   "roi_box_and_positive_point" if refine_cup else "box_only")
         result.observation_audit.update(object_semantics="pill_bottle", target_semantics="blue_square_pad",
             image_size_hw=list(rgb.shape[:2]), coaster_observed=not cup_only,
-            cup_segmentation_variant="roi_box_and_positive_point" if refine_cup else "box_only",
+            cup_segmentation_variant=variant,
             geometry_quality=observation_quality(result), uses_robot_identity_mask=False,
             object_prompt=self.prompts["cup"], target_prompt=self.prompts["coaster"])
         result.observation_audit["projected_reference_prompt"] = object_roi_xyxy is not None

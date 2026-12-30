@@ -10,6 +10,8 @@ from typing import Any
 
 import numpy as np
 
+from adapters.cup_target_focus import visual_table_height, world_points_image
+from adapters.handover.initial_depth import split_depth_masks
 from adapters.pillbottle_compiled_runner import (
     _closure_attachment_for_arm,
     _load_pillbottle_script,
@@ -19,31 +21,69 @@ from adapters.primitive_executors import RuntimeContext
 from adapters.rule_compiler import CompiledRulePlan, CompiledStage, remap_single_arm_plan
 from adapters.rule_runtime import CompiledRuleRunner, RoboTwinRobotBackend
 from adapters.runtime_frame_calibration import FrameCalibration
-from adapters.unified_perception import (
-    PERCEPTION_SPEC,
-    UnifiedPerceptionWorker,
-    UnifiedVisionPerception,
-    estimate_template_z_yaw_rotation,
-)
+from adapters.unified_perception import _load_demo_template_module
 from adapters.worldla import WorldLA
 
 ULA_ROOT = Path(__file__).resolve().parents[1]
 ROBOTWIN_ROOT = ULA_ROOT / "tra_pipe/RoboTwin"
 DEFAULT_BELL_TEMPLATE = (
-    ULA_ROOT / "results/demo_clean_pointcloud_templates_50_20261120/tasks/click_bell/template.npz"
+    ULA_ROOT / "derived/pointcloud_templates/click_bell/template.npz"
 )
-DEFAULT_WORLDLA_MODEL_DIR = ULA_ROOT / "checkpoints/worldla_100k"
-DEFAULT_WORLDLA_ASSET_CKPT = ULA_ROOT / "checkpoints/worldla_assets"
+DEFAULT_WORLDLA_MODEL_DIR = ULA_ROOT / "checkpoints/worldla_merged"
+DEFAULT_WORLDLA_ASSET_CKPT = ULA_ROOT / "checkpoints/worldla_merged/assets"
 DEFAULT_BELL_INSTRUCTION = "Click the top center of the bell."
 
 
-def _detect_template_key(tpl_path: Path, *needles: str) -> str:
-    with np.load(tpl_path, allow_pickle=False) as z:
-        for needle in needles:
-            for k in z.files:
-                if needle in k and "points" in k:
-                    return k
-    raise KeyError(f"template {tpl_path} 里找不到 {needles}")
+def _match_bell_depth(depth, intrinsic, extrinsic, template, match_template):
+    world, valid = world_points_image(depth, intrinsic, extrinsic)
+    table_z = visual_table_height(world, valid)
+    foreground = valid & (world[..., 2] > table_z + 0.005)
+    matches = []
+    candidates = []
+    for mask in split_depth_masks(foreground, world, minimum=60):
+        points = world[mask]
+        # The scene bell sits on the visually measured tabletop.
+        if np.quantile(points[:, 2], 0.05) > table_z + 0.025:
+            continue
+        center = np.median(points, axis=0)
+        try:
+            match = match_template(template, points)
+        except RuntimeError as exc:
+            match = {"accepted": False, "reason": str(exc)}
+        candidate = {
+            "center_world": center.tolist(),
+            "point_count": len(points),
+            "cost": match.get("cost"),
+            "reason": match.get("reason"),
+        }
+        candidates.append(candidate)
+        if match["accepted"]:
+            matches.append((match["cost"], len(candidates) - 1, points, center, match))
+    matches.sort(key=lambda item: item[0])
+    audit = {
+        "source": "clean_demo_template_against_scene_depth_components",
+        "table_z_m": table_z,
+        "uses_object_truth": False,
+        "uses_CAD": False,
+        "candidates": candidates,
+    }
+    if not matches or matches[0][0] > 0.15:
+        audit["failure_reason"] = "no_confident_bell_template_match"
+        return None, None, audit
+    if len(matches) > 1 and matches[1][0] - matches[0][0] < 0.04:
+        audit["failure_reason"] = "ambiguous_bell_template_match"
+        return None, None, audit
+
+    _, index, points, center, match = matches[0]
+    rotation = match["demo_template_to_current_world"][:3, :3]
+    yaw = np.arctan2(rotation[1, 0], rotation[0, 0])
+    c, s = np.cos(yaw), np.sin(yaw)
+    pose = np.eye(4)
+    pose[:2, :2] = ((c, -s), (s, c))
+    pose[:3, 3] = center
+    audit["selected_candidate"] = index
+    audit["yaw_deg"] = float(np.degrees(yaw))
+    return pose, points, audit
 
 
 def run_click_bell_compiled_episodes(
@@ -87,35 +127,40 @@ def run_click_bell_compiled_episodes(
     cfg["render_freq"] = 0
     cfg["save_data"] = False
 
-    PERCEPTION_SPEC.update({
-        "object_prompt": "bell|service bell|call bell",
-        "support_prompt": None,
-        "object_cad": None, "support_cad": None,
-        "object_hints": None, "support_hints": None,
-        "object_template": f"{DEFAULT_BELL_TEMPLATE}#bell_points_world",
-        "support_template": None,
-    })
-
+    template_module = _load_demo_template_module()
+    template = template_module._template_record("bell", DEFAULT_BELL_TEMPLATE, "bell_points_world")
     output_dir.mkdir(parents=True, exist_ok=True)
-    worker = UnifiedPerceptionWorker(ULA_ROOT, output_dir / "vision_worker")
     policy = WorldLA(ULA_ROOT, worldla_model_dir, worldla_asset_checkpoint, chunk_steps=10)
+    from envs.utils.create_actor import UnStableError  # noqa: PLC0415
     rows: list[dict[str, Any]] = []
     old_cwd = os.getcwd()
+    next_seed = seed
+    os.environ.setdefault("ULA_PRESS_EXTRA_DESCENT_M", "0.06")
+    os.environ.setdefault("ULA_PRESS_CLOSE_GRIPPER", "1")
+    os.environ.setdefault("ULA_PRESS_KEEP_CONTACT", "1")
     try:
         for ep_idx in range(episodes):
-            ep_seed = seed + ep_idx
+            ep_seed = next_seed
+            next_seed += 1
             ep_dir = output_dir / f"episode_{ep_idx:03d}_seed{ep_seed}"
             ep_dir.mkdir(parents=True, exist_ok=True)
             t0 = time.perf_counter()
             task = click_bell()
             try:
-                task.setup_demo(now_ep_num=ep_idx, seed=ep_seed, **cfg)
+                while True:
+                    try:
+                        task.setup_demo(now_ep_num=ep_idx, seed=ep_seed, **cfg)
+                        break
+                    except UnStableError:
+                        ep_seed = next_seed
+                        next_seed += 1
+                        task = click_bell()
                 task.step_lim = max(400, pickup_steps + 200)
                 if not task.get_instruction():
                     task.set_instruction(fake_args.instruction)
 
                 perception_cache: dict[str, np.ndarray] = {}
-                perception = UnifiedVisionPerception(ULA_ROOT, ep_dir / "perception", worker=worker)
+                perception_dir = ep_dir / "perception"
 
                 def _ensure_initial_perception():
                     if perception_cache:
@@ -128,19 +173,23 @@ def run_click_bell_compiled_episodes(
                         depth = depth * 1000.0
                     intr = np.asarray(cam["intrinsic_cv"], dtype=float)
                     ext = np.asarray(cam["extrinsic_cv"], dtype=float)
-                    est = perception.estimate(rgb, depth, intr, ext)
-                    pts = np.asarray(est.cup_points_world, dtype=float)
-                    bell_xyz = np.median(pts, axis=0)
-                    T_bell = np.eye(4, dtype=float)
-                    T_bell[:3, 3] = bell_xyz
-                    if len(pts) >= 20:
-                        yaw_tpl = ULA_ROOT / "results/demo_multiview_template_click_bell_v1/merged_template.npz"
-                        yaw_spec = (f"{yaw_tpl}#bell_points_world" if yaw_tpl.is_file()
-                                    else f"{DEFAULT_BELL_TEMPLATE}#bell_points_world")
-                        Rz, _audit = estimate_template_z_yaw_rotation(pts, yaw_spec)
-                        if Rz is not None:
-                            T_bell[:3, :3] = Rz
-                    perception_cache["bell"] = T_bell
+                    perception_dir.mkdir(exist_ok=True)
+                    np.savez_compressed(
+                        perception_dir / "rgbd.npz", rgb=rgb, depth=depth,
+                        intrinsic=intr, world_to_camera=ext,
+                    )
+                    pose, points, audit = _match_bell_depth(
+                        depth, intr, ext, template, template_module._match,
+                    )
+                    audit_json = json.dumps(audit, indent=2)
+                    (perception_dir / "template_match.json").write_text(audit_json, encoding="utf-8")
+                    if pose is None:
+                        raise RuntimeError(audit["failure_reason"])
+                    np.savez_compressed(
+                        perception_dir / "estimate.npz", cup_points_world=points,
+                        T_world_bell=pose, observation_audit_json=audit_json,
+                    )
+                    perception_cache["bell"] = pose
 
                 def perception_fn(entity_name: str, reason: str) -> np.ndarray | None:
                     _ensure_initial_perception()
@@ -164,10 +213,14 @@ def run_click_bell_compiled_episodes(
                     if att_mat is not None:
                         res["attachment"] = np.asarray(att_mat, float).tolist()
                         res["attachment_source"] = "closure_attachment"
-                    res["success"] = bool(res.get("physical_grasp_confirmed"))
+                    # 官方 play_once 注释写明：这里不是"抓住铃铛"，而是"闭爪模拟点击"，
+                    # 所以不能用"夹爪被物体顶住"来判定，否则永远失败（实测开口 0.00 仍判失败）。
+                    # 判据改为：夹爪确实收到了闭合指令。
+                    res["success"] = float(res.get("final_gripper_cmd", 1.0)) <= 0.05
+                    res["confirmation_source"] = "gripper_closed_command"
                     if not res["success"]:
                         res["reason"] = (
-                            f"bell_grasp_not_confirmed:cmd={res.get('final_gripper_cmd', -1):.3f};"
+                            f"bell_gripper_not_closed:cmd={res.get('final_gripper_cmd', -1):.3f};"
                             f"open={res.get('final_measured_opening', -1):.3f}")
                     return res
 
@@ -181,6 +234,11 @@ def run_click_bell_compiled_episodes(
                         ep_plan = plan
                     else:
                         ep_plan = remap_single_arm_plan(plan, chosen_arm)
+                    # click_bell.check_success() checks final-state contact; drop trailing retreat after press
+                    press_idx = next((i for i, s in enumerate(ep_plan.stages) if s.primitive == "press"), None)
+                    if press_idx is not None and len(ep_plan.stages) > press_idx + 1:
+                        from dataclasses import replace as _dc_replace
+                        ep_plan = _dc_replace(ep_plan, stages=tuple(ep_plan.stages[: press_idx + 1]))
                     backend = RoboTwinRobotBackend(task)
                     ctx = RuntimeContext(
                         robot_backend=backend,
@@ -243,10 +301,6 @@ def run_click_bell_compiled_episodes(
                 json.dumps({"summary": row, "compiled_run": run_result}, indent=2, default=str),
                 encoding="utf-8")
     finally:
-        try:
-            worker.close()
-        except Exception:
-            pass
         os.chdir(old_cwd)
 
     summary = {

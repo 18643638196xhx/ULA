@@ -1211,11 +1211,11 @@ stages:
     - - 0.9982473198834426
       - 0.001412088542555917
       - 0.05916328550268258
-      - 0.021746100798858664
+      - 0.0
     - - 0.0020519049139405615
       - 0.998288341257672
       - -0.05844807435005398
-      - 0.00465844992081265
+      - 0.0
     - - -0.0591445520039517
       - 0.058467031008537534
       - 0.9965357636599395
@@ -1225,7 +1225,7 @@ stages:
       - 0.0
       - 1.0
     orientation_policy: requires_task_success_constraint
-    source: synchronous_prerelease_visual_poses
+    source: pad_center_xy_with_demo_prerelease_height_and_orientation
   demo_object_to_hand:
   - - -0.0022154694582812657
     - -0.007185340692547103

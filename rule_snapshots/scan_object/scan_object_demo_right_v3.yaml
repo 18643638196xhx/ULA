@@ -1,0 +1,254 @@
+schema: ula_demo_primitives_v1
+task: scan_object
+description: demonstration-extracted head-anchored scan_object rule (scanner=right)
+geometry_schema_version: 1
+source_demo:
+  seed: 5
+  scanner_arm: right
+  task_config: demo_clean
+  frames: 153
+  official_success: true
+  uses_CAD: false
+  uses_actor_pose: false
+active_arms:
+- left
+- right
+bindings:
+  scanner: scanner
+  object: object
+  scanner_arm: right
+  object_arm: left
+stages:
+- id: scanner_approach
+  primitive: move
+  arm: right
+  object: scanner
+  reference: scanner
+  controller: traditional
+  depends_on: []
+  geometry:
+    demonstrated_relations:
+    - name: approach
+      reference: scanner
+      controlled: recorded_ee
+      T_reference_controlled:
+      - - 0.0035411086925085764
+        - 0.05884177771739264
+        - 0.998261040882737
+        - -0.08280413372897039
+      - - -0.005224229119345479
+        - 0.9982547654212219
+        - -0.05882287602566601
+        - -0.006428716816666097
+      - - -0.9999800837913407
+        - -0.005006846200875104
+        - 0.0038423315557560844
+        - 0.21103448013656367
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+- id: scanner_grasp
+  primitive: grasp
+  arm: right
+  object: scanner
+  reference: scanner
+  controller: vla
+  executor: local_policy
+  depends_on:
+  - scanner_approach
+  geometry:
+    demonstrated_relations:
+    - name: precontact
+      reference: scanner
+      controlled: recorded_ee
+      T_reference_controlled:
+      - - 0.0035411086925085764
+        - 0.05884177771739264
+        - 0.998261040882737
+        - -0.08280413372897039
+      - - -0.005224229119345479
+        - 0.9982547654212219
+        - -0.05882287602566601
+        - -0.006428716816666097
+      - - -0.9999800837913407
+        - -0.005006846200875104
+        - 0.0038423315557560844
+        - 0.21103448013656367
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+    - name: attachment
+      reference: recorded_ee
+      controlled: scanner
+      T_reference_controlled:
+      - - 0.005306682223073004
+        - -0.005908388565269621
+        - -0.9999684645369296
+        - 0.13674416342902596
+      - - 0.05810189566628398
+        - 0.9982950063983801
+        - -0.00559016279208314
+        - 0.012057777193849997
+      - - 0.9982965535569915
+        - -0.05807039817858605
+        - 0.005640922939812026
+        - 0.08081055654097893
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+- id: object_approach
+  primitive: move
+  arm: left
+  object: object
+  reference: object
+  controller: traditional
+  depends_on:
+  - scanner_grasp
+  geometry:
+    demonstrated_relations:
+    - name: approach
+      reference: object
+      controlled: recorded_ee
+      T_reference_controlled:
+      - - 0.0037026960168211427
+        - 0.9723215023490709
+        - -0.23361760659644776
+        - 0.00239120887224728
+      - - -0.0054869782333481
+        - -0.23359593665343084
+        - -0.9723182768254812
+        - 0.000995053230566978
+      - - -0.9999780913160417
+        - 0.004882053733005709
+        - 0.004470172175013332
+        - 0.2605192056043003
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+- id: object_grasp
+  primitive: grasp
+  arm: left
+  object: object
+  reference: object
+  controller: vla
+  executor: local_policy
+  depends_on:
+  - object_approach
+  geometry:
+    demonstrated_relations:
+    - name: precontact
+      reference: object
+      controlled: recorded_ee
+      T_reference_controlled:
+      - - 0.0037026960168211427
+        - 0.9723215023490709
+        - -0.23361760659644776
+        - 0.00239120887224728
+      - - -0.0054869782333481
+        - -0.23359593665343084
+        - -0.9723182768254812
+        - 0.000995053230566978
+      - - -0.9999780913160417
+        - 0.004882053733005709
+        - 0.004470172175013332
+        - 0.2605192056043003
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+    - name: attachment
+      reference: recorded_ee
+      controlled: object
+      T_reference_controlled:
+      - - 0.0036329104373583393
+        - -0.005916507589469821
+        - -0.9999758981593995
+        - 0.1851526990602259
+      - - 0.9716451461056986
+        - -0.23639250958928293
+        - 0.004928636658989843
+        - -0.0021720258815625115
+      - - -0.2364159724108965
+        - -0.9716396329648275
+        - 0.004889953065805516
+        - -0.0003830569330798561
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+- id: align_and_scan
+  primitive: place
+  arm: right
+  object: scanner
+  reference: object
+  controller: traditional
+  depends_on:
+  - scanner_grasp
+  - object_grasp
+  geometry:
+    gripper_open_value: 0.0
+    demonstrated_relations:
+    - name: object_hold_goal
+      reference: table
+      controlled: object
+      T_reference_controlled:
+      - - 0.005741351603345939
+        - 0.01619635803486856
+        - -0.9998523465333133
+        - -0.03045976053684077
+      - - 0.3104816082747523
+        - -0.9504818968072302
+        - -0.013613771147377936
+        - -0.020391835535272088
+      - - -0.9505620483718517
+        - -0.31035760314214367
+        - -0.010485722053045193
+        - 0.2122454400034025
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+    - name: object_hold_ee
+      reference: table
+      controlled: recorded_ee
+      T_reference_controlled:
+      - - 0.9997532801923626
+        - -0.003178050233293043
+        - -0.021983601645908048
+        - -0.21558210253715515
+      - - 0.020364928261858435
+        - 0.5262976512091531
+        - 0.8500564993155562
+        - -0.022693704813718796
+      - - 0.008868395655397009
+        - -0.8502944680100204
+        - 0.5262325239189003
+        - 0.20895814803670387
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+    - name: scanner_to_object
+      reference: object
+      controlled: scanner
+      T_reference_controlled:
+      - - -0.20503821222871332
+        - -0.006774086652972729
+        - 0.9787305263840864
+        - 0.0785344794274637
+      - - 0.6692583288408632
+        - -0.7306354236036688
+        - 0.13514868498295465
+        - 0.002020539571924475
+      - - 0.7141796838353691
+        - 0.6827342012273189
+        - 0.15434179495945666
+        - 0.012584598202836639
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0

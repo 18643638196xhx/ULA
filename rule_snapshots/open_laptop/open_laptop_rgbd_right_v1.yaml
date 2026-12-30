@@ -1,0 +1,171 @@
+schema: ula_demo_primitives_v1
+task: open_laptop
+description: approach laptop lid edge with right arm (CuRobo), grasp lid (WorldLA),
+  and sweep open along lid arc (CuRobo) keeping gripper on lid edge
+geometry_schema_version: 1
+active_arms:
+- right
+task_intents:
+- press
+bindings:
+  object: laptop
+  source: explicit_specification
+stages:
+- id: right_000_move
+  primitive: move
+  arm: right
+  controller: traditional
+  executor: curobo
+  motion_role: approach
+  object: laptop
+  depends_on: []
+  geometry:
+    demonstrated_relations:
+    - name: approach
+      reference: laptop
+      controlled: right_ee
+      source: demo_open_laptop_right_pregrasp
+      T_reference_controlled:
+      - - 0.896912
+        - 0.441567
+        - -0.023815
+        - -0.213459
+      - - -0.018777
+        - -0.015776
+        - -0.999699
+        - -0.00491
+      - - -0.441809
+        - 0.89709
+        - -0.005859
+        - 0.143051
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+- id: right_001_grasp
+  primitive: grasp
+  arm: right
+  controller: vla
+  executor: local_policy
+  motion_role: grasp
+  object: laptop
+  depends_on:
+  - right_000_move
+  geometry:
+    demonstrated_relations:
+    - name: precontact
+      reference: laptop
+      controlled: right_ee
+      source: demo_open_laptop_right_pregrasp
+      T_reference_controlled:
+      - - 0.896912
+        - 0.441567
+        - -0.023815
+        - -0.213459
+      - - -0.018777
+        - -0.015776
+        - -0.999699
+        - -0.00491
+      - - -0.441809
+        - 0.89709
+        - -0.005859
+        - 0.143051
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+- id: right_002_open_lid
+  primitive: move
+  arm: right
+  controller: traditional
+  executor: curobo
+  motion_role: open_lid
+  object: laptop
+  depends_on:
+  - right_001_grasp
+  geometry:
+    demonstrated_relations:
+    - name: open_32
+      reference: laptop
+      controlled: right_ee
+      source: demo_open_laptop_right_open_32
+      T_reference_controlled:
+      - - 0.759323
+        - 0.650247
+        - -0.024639
+        - -0.085289
+      - - -0.018563
+        - -0.016203
+        - -0.999696
+        - -0.006866
+      - - -0.650449
+        - 0.75955
+        - -0.000233
+        - 0.181162
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+    - name: open_44
+      reference: laptop
+      controlled: right_ee
+      source: demo_open_laptop_right_open_44
+      T_reference_controlled:
+      - - 0.552739
+        - 0.833012
+        - -0.023901
+        - -0.031269
+      - - -0.017691
+        - -0.016946
+        - -0.9997
+        - -0.007093
+      - - -0.833167
+        - 0.552996
+        - 0.00537
+        - 0.214431
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+    - name: open_54
+      reference: laptop
+      controlled: right_ee
+      source: demo_open_laptop_right_open_54
+      T_reference_controlled:
+      - - 0.347684
+        - 0.93735
+        - -0.022133
+        - 0.019314
+      - - -0.016831
+        - -0.017363
+        - -0.999708
+        - -0.007305
+      - - -0.937461
+        - 0.347955
+        - 0.00974
+        - 0.229987
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+    - name: open_ext
+      reference: laptop
+      controlled: right_ee
+      source: demo_open_laptop_right_open_ext
+      T_reference_controlled:
+      - - 0.347684
+        - 0.93735
+        - -0.022133
+        - 0.049663
+      - - -0.016831
+        - -0.017363
+        - -0.999708
+        - -0.007431
+      - - -0.937461
+        - 0.347955
+        - 0.00974
+        - 0.23932
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0

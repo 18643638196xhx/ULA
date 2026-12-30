@@ -36,7 +36,7 @@ ULA_ROOT = Path(__file__).resolve().parents[1]
 ROBOTWIN_ROOT = ULA_ROOT / "tra_pipe/RoboTwin"
 DEFAULT_HANDOVER_MIC_INSTRUCTION = "Pick up the microphone and hand it over to the other arm."
 DEFAULT_HANDOVER_MIC_TEMPLATE = (
-    ULA_ROOT / "results/demo_clean_pointcloud_templates_50_20261120/tasks/handover_mic/template.npz"
+    ULA_ROOT / "derived/pointcloud_templates/handover_mic/template.npz"
 )
 
 
@@ -152,7 +152,9 @@ def run_handover_mic_compiled_episodes(
                     task.setup_demo(now_ep_num=ep_idx, seed=ep_seed, **cfg)
                     next_seed = ep_seed + 1
                     break
-                except UnStableError as exc:
+                except Exception as exc:  # 按类名判定，跨模块类对象可能不一致
+                    if type(exc).__name__ != "UnStableError":
+                        raise
                     print(f"[handover_mic] ep={ep_idx} seed={ep_seed} UnStableError ({exc}); trying seed={ep_seed + 1}", flush=True)
                     try:
                         task.close_env()

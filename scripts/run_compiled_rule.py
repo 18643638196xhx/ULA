@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import json
 from pathlib import Path
 import sys
@@ -17,7 +18,19 @@ from adapters.rule_compiler import load_and_compile_rule
 from adapters.runtime_frame_calibration import FrameCalibration, load_calibration
 
 
+def _install_hang_probe() -> None:
+    """卡死诊断：设置 ULA_DUMP_STACKS=1 后，每 N 秒打印一次所有线程调用栈。"""
+    if os.environ.get("ULA_DUMP_STACKS", "0") != "1":
+        return
+    import faulthandler  # noqa: PLC0415
+    import sys  # noqa: PLC0415
+    period = float(os.environ.get("ULA_DUMP_EVERY_S", "300"))
+    faulthandler.dump_traceback_later(period, repeat=True, file=sys.stderr)
+    print(f"[hang-probe] 已启用：每 {period:.0f}s 打印调用栈（若卡死，最后一次栈即为卡点）", flush=True)
+
+
 def main() -> int:
+    _install_hang_probe()
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--rule", required=True, help="Path to generated ula_demo_primitives_v1 rule.yaml")
     ap.add_argument("--right-rule", default=None, help="Optional right-arm rule.yaml for dual-side single-arm tasks")
@@ -37,6 +50,8 @@ def main() -> int:
     ap.add_argument("--worldla-asset-checkpoint", type=Path, default=None)
     ap.add_argument("--receiver-standoff-m", type=float, default=0.095)
     args = ap.parse_args()
+    import os as _os
+    _os.environ["ULA_TASK_CONFIG"] = str(args.task_config)
 
     # The live runner changes into RoboTwin before constructing episode paths.
     # Resolve once here so all artifacts stay under the requested directory.
@@ -180,6 +195,26 @@ def main() -> int:
         )
         print(json.dumps(live_summary, indent=2))
         return 0
+    if plan.task == "place_dual_shoes":
+        from adapters.place_dual_shoes_compiled_runner import (
+            DEFAULT_WORLDLA_ASSET_CKPT as _DSHOE_WL_ASSET,
+            DEFAULT_WORLDLA_MODEL_DIR as _DSHOE_WL_MODEL,
+            run_place_dual_shoes_compiled_episodes,
+        )
+        live_summary = run_place_dual_shoes_compiled_episodes(
+            plan,
+            cal,
+            output_dir=out_dir,
+            task_config_name=args.task_config,
+            episodes=args.episodes,
+            seed=args.seed,
+            pickup_steps=args.pickup_steps,
+            worldla_model_dir=args.worldla_model_dir or _DSHOE_WL_MODEL,
+            worldla_asset_checkpoint=args.worldla_asset_checkpoint or _DSHOE_WL_ASSET,
+            right_plan=load_and_compile_rule(args.right_rule, allow_missing_geometry=args.allow_missing_geometry) if args.right_rule else None,
+        )
+        print(json.dumps(live_summary, indent=2))
+        return 0
 
     if plan.task == "move_stapler_pad":
         from adapters.move_stapler_pad_compiled_runner import (
@@ -311,6 +346,21 @@ def main() -> int:
         print(json.dumps(live_summary, indent=2))
         return 0
 
+    if plan.task == "open_microwave":
+        from adapters.open_microwave_compiled_runner import (
+            DEFAULT_WORLDLA_ASSET_CKPT as _OM_WL_ASSET,
+            DEFAULT_WORLDLA_MODEL_DIR as _OM_WL_MODEL,
+            run_open_microwave_compiled_episodes,
+        )
+        live_summary = run_open_microwave_compiled_episodes(
+            plan, cal, output_dir=out_dir, task_config_name=args.task_config,
+            episodes=args.episodes, seed=args.seed, pickup_steps=args.pickup_steps,
+            worldla_model_dir=args.worldla_model_dir or _OM_WL_MODEL,
+            worldla_asset_checkpoint=args.worldla_asset_checkpoint or _OM_WL_ASSET,
+        )
+        print(json.dumps(live_summary, indent=2))
+        return 0
+
     if plan.task == "open_laptop":
         from adapters.open_laptop_compiled_runner import (
             DEFAULT_WORLDLA_ASSET_CKPT as _OL_WL_ASSET,
@@ -355,6 +405,41 @@ def main() -> int:
             worldla_model_dir=args.worldla_model_dir or _CP_WL_MODEL,
             worldla_asset_checkpoint=args.worldla_asset_checkpoint or _CP_WL_ASSET,
             right_plan=load_and_compile_rule(args.right_rule) if args.right_rule else None,
+        )
+        print(json.dumps(live_summary, indent=2))
+        return 0
+
+    if plan.task == "shake_bottle":
+        from adapters.shake_bottle_compiled_runner import (
+            DEFAULT_WORLDLA_ASSET_CKPT as _SHB_WL_ASSET,
+            DEFAULT_WORLDLA_MODEL_DIR as _SHB_WL_MODEL,
+            run_shake_bottle_compiled_episodes,
+        )
+        live_summary = run_shake_bottle_compiled_episodes(
+            plan, cal, output_dir=out_dir, task_config_name=args.task_config,
+            episodes=args.episodes, seed=args.seed, pickup_steps=args.pickup_steps,
+            worldla_model_dir=args.worldla_model_dir or _SHB_WL_MODEL,
+            worldla_asset_checkpoint=args.worldla_asset_checkpoint or _SHB_WL_ASSET,
+        )
+        print(json.dumps(live_summary, indent=2))
+        return 0
+
+    if plan.task == "shake_bottle_horizontally":
+        from adapters.shake_bottle_horizontally_compiled_runner import (
+            run_shake_bottle_horizontally_compiled_episodes,
+        )
+        live_summary = run_shake_bottle_horizontally_compiled_episodes(
+            plan, cal, output_dir=out_dir, task_config_name=args.task_config,
+            episodes=args.episodes, seed=args.seed, pickup_steps=args.pickup_steps,
+        )
+        print(json.dumps(live_summary, indent=2))
+        return 0
+
+    if plan.task == "turn_switch":
+        from adapters.turn_switch_compiled_runner import run_turn_switch_compiled_episodes
+        live_summary = run_turn_switch_compiled_episodes(
+            plan, cal, output_dir=out_dir, task_config_name=args.task_config,
+            episodes=args.episodes, seed=args.seed,
         )
         print(json.dumps(live_summary, indent=2))
         return 0
@@ -432,6 +517,280 @@ def main() -> int:
         )
         print(json.dumps(live_summary, indent=2))
         return 0
+    if plan.task == "put_bottles_dustbin":
+        from adapters.put_bottles_dustbin_compiled_runner import (
+            DEFAULT_WORLDLA_ASSET_CKPT as _PBD_WL_ASSET,
+            DEFAULT_WORLDLA_MODEL_DIR as _PBD_WL_MODEL,
+            run_put_bottles_dustbin_compiled_episodes,
+        )
+        live_summary = run_put_bottles_dustbin_compiled_episodes(
+            plan, cal, output_dir=out_dir, task_config_name=args.task_config,
+            episodes=args.episodes, seed=args.seed, pickup_steps=args.pickup_steps,
+            worldla_model_dir=args.worldla_model_dir or _PBD_WL_MODEL,
+            worldla_asset_checkpoint=args.worldla_asset_checkpoint or _PBD_WL_ASSET,
+            task_name=plan.task,
+        )
+        print(json.dumps(live_summary, indent=2))
+        return 0
+    if plan.task == "place_object_stand":
+        from adapters.place_object_stand_compiled_runner import (
+            DEFAULT_WORLDLA_ASSET_CKPT as _POSTD_WL_ASSET,
+            DEFAULT_WORLDLA_MODEL_DIR as _POSTD_WL_MODEL,
+            run_place_object_stand_compiled_episodes,
+        )
+        live_summary = run_place_object_stand_compiled_episodes(
+            plan, cal, output_dir=out_dir, task_config_name=args.task_config,
+            episodes=args.episodes, seed=args.seed, pickup_steps=args.pickup_steps,
+            worldla_model_dir=args.worldla_model_dir or _POSTD_WL_MODEL,
+            worldla_asset_checkpoint=args.worldla_asset_checkpoint or _POSTD_WL_ASSET,
+            right_plan=load_and_compile_rule(args.right_rule, allow_missing_geometry=args.allow_missing_geometry) if args.right_rule else None,
+            task_name=plan.task,
+        )
+        print(json.dumps(live_summary, indent=2))
+        return 0
+    if plan.task in ("stack_bowls_two", "stack_bowls_three"):
+        from adapters.stack_bowls_compiled_runner import (
+            DEFAULT_WORLDLA_ASSET_CKPT as _SBWL_WL_ASSET,
+            DEFAULT_WORLDLA_MODEL_DIR as _SBWL_WL_MODEL,
+            run_stack_bowls_compiled_episodes,
+        )
+        live_summary = run_stack_bowls_compiled_episodes(
+            plan, cal, output_dir=out_dir, task_config_name=args.task_config,
+            episodes=args.episodes, seed=args.seed, pickup_steps=args.pickup_steps,
+            worldla_model_dir=args.worldla_model_dir or _SBWL_WL_MODEL,
+            worldla_asset_checkpoint=args.worldla_asset_checkpoint or _SBWL_WL_ASSET,
+            task_name=plan.task,
+        )
+        print(json.dumps(live_summary, indent=2))
+        return 0
+    if plan.task == "stack_blocks_three":
+        from adapters.stack_blocks_three_compiled_runner import (
+            DEFAULT_WORLDLA_ASSET_CKPT as _SB3_WL_ASSET,
+            DEFAULT_WORLDLA_MODEL_DIR as _SB3_WL_MODEL,
+            run_stack_blocks_three_compiled_episodes,
+        )
+        live_summary = run_stack_blocks_three_compiled_episodes(
+            plan, cal, output_dir=out_dir, task_config_name=args.task_config,
+            episodes=args.episodes, seed=args.seed, pickup_steps=args.pickup_steps,
+            worldla_model_dir=args.worldla_model_dir or _SB3_WL_MODEL,
+            worldla_asset_checkpoint=args.worldla_asset_checkpoint or _SB3_WL_ASSET,
+            task_name=plan.task,
+        )
+        print(json.dumps(live_summary, indent=2))
+        return 0
+    if plan.task == "stack_blocks_two":
+        from adapters.stack_blocks_two_compiled_runner import (
+            DEFAULT_WORLDLA_ASSET_CKPT as _SB2_WL_ASSET,
+            DEFAULT_WORLDLA_MODEL_DIR as _SB2_WL_MODEL,
+            run_stack_blocks_two_compiled_episodes,
+        )
+        live_summary = run_stack_blocks_two_compiled_episodes(
+            plan, cal, output_dir=out_dir, task_config_name=args.task_config,
+            episodes=args.episodes, seed=args.seed, pickup_steps=args.pickup_steps,
+            worldla_model_dir=args.worldla_model_dir or _SB2_WL_MODEL,
+            worldla_asset_checkpoint=args.worldla_asset_checkpoint or _SB2_WL_ASSET,
+            task_name=plan.task,
+        )
+        print(json.dumps(live_summary, indent=2))
+        return 0
+    if plan.task == "scan_object":
+        from adapters.scan_object_compiled_runner import (
+            DEFAULT_WORLDLA_ASSET_CKPT as _SO_WL_ASSET,
+            DEFAULT_WORLDLA_MODEL_DIR as _SO_WL_MODEL,
+            run_scan_object_compiled_episodes,
+        )
+        live_summary = run_scan_object_compiled_episodes(
+            plan, cal, output_dir=out_dir, task_config_name=args.task_config,
+            episodes=args.episodes, seed=args.seed, pickup_steps=args.pickup_steps,
+            worldla_model_dir=args.worldla_model_dir or _SO_WL_MODEL,
+            worldla_asset_checkpoint=args.worldla_asset_checkpoint or _SO_WL_ASSET,
+            right_plan=load_and_compile_rule(args.right_rule, allow_missing_geometry=args.allow_missing_geometry) if args.right_rule else None,
+            task_name=plan.task,
+        )
+        print(json.dumps(live_summary, indent=2))
+        return 0
+    if plan.task == "rotate_qrcode":
+        from adapters.rotate_qrcode_compiled_runner import (
+            DEFAULT_WORLDLA_ASSET_CKPT as _RQR_WL_ASSET,
+            DEFAULT_WORLDLA_MODEL_DIR as _RQR_WL_MODEL,
+            run_rotate_qrcode_compiled_episodes,
+        )
+        live_summary = run_rotate_qrcode_compiled_episodes(
+            plan, cal, output_dir=out_dir, task_config_name=args.task_config,
+            episodes=args.episodes, seed=args.seed, pickup_steps=args.pickup_steps,
+            worldla_model_dir=args.worldla_model_dir or _RQR_WL_MODEL,
+            worldla_asset_checkpoint=args.worldla_asset_checkpoint or _RQR_WL_ASSET,
+            right_plan=load_and_compile_rule(args.right_rule, allow_missing_geometry=args.allow_missing_geometry) if args.right_rule else None,
+            task_name=plan.task,
+        )
+        print(json.dumps(live_summary, indent=2))
+        return 0
+    if plan.task == "place_phone_stand":
+        from adapters.place_phone_stand_compiled_runner import (
+            DEFAULT_WORLDLA_ASSET_CKPT as _PPS_WL_ASSET,
+            DEFAULT_WORLDLA_MODEL_DIR as _PPS_WL_MODEL,
+            run_place_phone_stand_compiled_episodes,
+        )
+        live_summary = run_place_phone_stand_compiled_episodes(
+            plan, cal, output_dir=out_dir, task_config_name=args.task_config,
+            episodes=args.episodes, seed=args.seed, pickup_steps=args.pickup_steps,
+            worldla_model_dir=args.worldla_model_dir or _PPS_WL_MODEL,
+            worldla_asset_checkpoint=args.worldla_asset_checkpoint or _PPS_WL_ASSET,
+            right_plan=load_and_compile_rule(args.right_rule, allow_missing_geometry=args.allow_missing_geometry) if args.right_rule else None,
+            task_name=plan.task,
+        )
+        print(json.dumps(live_summary, indent=2))
+        return 0
+    if plan.task == "place_object_scale":
+        from adapters.place_object_scale_compiled_runner import (
+            DEFAULT_WORLDLA_ASSET_CKPT as _POS_WL_ASSET,
+            DEFAULT_WORLDLA_MODEL_DIR as _POS_WL_MODEL,
+            run_place_object_scale_compiled_episodes,
+        )
+        live_summary = run_place_object_scale_compiled_episodes(
+            plan, cal, output_dir=out_dir, task_config_name=args.task_config,
+            episodes=args.episodes, seed=args.seed, pickup_steps=args.pickup_steps,
+            worldla_model_dir=args.worldla_model_dir or _POS_WL_MODEL,
+            worldla_asset_checkpoint=args.worldla_asset_checkpoint or _POS_WL_ASSET,
+            right_plan=load_and_compile_rule(args.right_rule, allow_missing_geometry=args.allow_missing_geometry) if args.right_rule else None,
+        )
+        print(json.dumps(live_summary, indent=2))
+        return 0
+    if plan.task == "place_a2b_left":
+        from adapters.place_a2b_left_compiled_runner import (
+            DEFAULT_WORLDLA_ASSET_CKPT as _PA2BL_WL_ASSET,
+            DEFAULT_WORLDLA_MODEL_DIR as _PA2BL_WL_MODEL,
+            run_place_a2b_left_compiled_episodes,
+        )
+        live_summary = run_place_a2b_left_compiled_episodes(
+            plan, cal, output_dir=out_dir, task_config_name=args.task_config,
+            episodes=args.episodes, seed=args.seed, pickup_steps=args.pickup_steps,
+            worldla_model_dir=args.worldla_model_dir or _PA2BL_WL_MODEL,
+            worldla_asset_checkpoint=args.worldla_asset_checkpoint or _PA2BL_WL_ASSET,
+            right_plan=load_and_compile_rule(args.right_rule, allow_missing_geometry=args.allow_missing_geometry) if args.right_rule else None,
+        )
+        print(json.dumps(live_summary, indent=2))
+        return 0
+    if plan.task == "place_a2b_right":
+        from adapters.place_a2b_right_compiled_runner import (
+            DEFAULT_WORLDLA_ASSET_CKPT as _PA2BR_WL_ASSET,
+            DEFAULT_WORLDLA_MODEL_DIR as _PA2BR_WL_MODEL,
+            run_place_a2b_right_compiled_episodes,
+        )
+        live_summary = run_place_a2b_right_compiled_episodes(
+            plan, cal, output_dir=out_dir, task_config_name=args.task_config,
+            episodes=args.episodes, seed=args.seed, pickup_steps=args.pickup_steps,
+            worldla_model_dir=args.worldla_model_dir or _PA2BR_WL_MODEL,
+            worldla_asset_checkpoint=args.worldla_asset_checkpoint or _PA2BR_WL_ASSET,
+            right_plan=load_and_compile_rule(args.right_rule, allow_missing_geometry=args.allow_missing_geometry) if args.right_rule else None,
+        )
+        print(json.dumps(live_summary, indent=2))
+        return 0
+    if plan.task == "put_object_cabinet":
+        from adapters.put_object_cabinet_compiled_runner import (
+            DEFAULT_WORLDLA_ASSET_CKPT as _POC_WL_ASSET,
+            DEFAULT_WORLDLA_MODEL_DIR as _POC_WL_MODEL,
+            run_put_object_cabinet_compiled_episodes,
+        )
+        live_summary = run_put_object_cabinet_compiled_episodes(
+            plan, cal, output_dir=out_dir, task_config_name=args.task_config,
+            episodes=args.episodes, seed=args.seed, pickup_steps=args.pickup_steps,
+            worldla_model_dir=args.worldla_model_dir or _POC_WL_MODEL,
+            worldla_asset_checkpoint=args.worldla_asset_checkpoint or _POC_WL_ASSET,
+        )
+        print(json.dumps(live_summary, indent=2))
+        return 0
+    if plan.task == "place_object_basket":
+        from adapters.place_object_basket_compiled_runner import (
+            DEFAULT_WORLDLA_ASSET_CKPT as _POB_WL_ASSET,
+            DEFAULT_WORLDLA_MODEL_DIR as _POB_WL_MODEL,
+            run_place_object_basket_compiled_episodes,
+        )
+        live_summary = run_place_object_basket_compiled_episodes(
+            plan, cal, output_dir=out_dir, task_config_name=args.task_config,
+            episodes=args.episodes, seed=args.seed, pickup_steps=args.pickup_steps,
+            worldla_model_dir=args.worldla_model_dir or _POB_WL_MODEL,
+            worldla_asset_checkpoint=args.worldla_asset_checkpoint or _POB_WL_ASSET,
+            right_plan=load_and_compile_rule(args.right_rule, allow_missing_geometry=args.allow_missing_geometry) if args.right_rule else None,
+        )
+        print(json.dumps(live_summary, indent=2))
+        return 0
+    if plan.task == "place_can_basket":
+        from adapters.place_can_basket_compiled_runner import (
+            DEFAULT_WORLDLA_ASSET_CKPT,
+            DEFAULT_WORLDLA_MODEL_DIR,
+            run_place_can_basket_compiled_episodes,
+        )
+
+        live_summary = run_place_can_basket_compiled_episodes(
+            plan, cal, output_dir=out_dir, task_config_name=args.task_config,
+            episodes=args.episodes, seed=args.seed, pickup_steps=args.pickup_steps,
+            worldla_model_dir=args.worldla_model_dir or DEFAULT_WORLDLA_MODEL_DIR,
+            worldla_asset_checkpoint=args.worldla_asset_checkpoint or DEFAULT_WORLDLA_ASSET_CKPT,
+            right_plan=load_and_compile_rule(args.right_rule) if args.right_rule else None,
+        )
+        print(json.dumps(live_summary, indent=2))
+        return 0
+    if plan.task == "place_bread_skillet":
+        from adapters.place_bread_skillet_compiled_runner import (
+            DEFAULT_WORLDLA_ASSET_CKPT as _BSK_WL_ASSET,
+            DEFAULT_WORLDLA_MODEL_DIR as _BSK_WL_MODEL,
+            run_place_bread_skillet_compiled_episodes,
+        )
+        live_summary = run_place_bread_skillet_compiled_episodes(
+            plan,
+            cal,
+            output_dir=out_dir,
+            task_config_name=args.task_config,
+            episodes=args.episodes,
+            seed=args.seed,
+            pickup_steps=args.pickup_steps,
+            worldla_model_dir=args.worldla_model_dir or _BSK_WL_MODEL,
+            worldla_asset_checkpoint=args.worldla_asset_checkpoint or _BSK_WL_ASSET,
+            right_plan=load_and_compile_rule(args.right_rule, allow_missing_geometry=args.allow_missing_geometry) if args.right_rule else None,
+        )
+        print(json.dumps(live_summary, indent=2))
+        return 0
+    if plan.task == "place_burger_fries":
+        from adapters.place_burger_fries_compiled_runner import (
+            DEFAULT_WORLDLA_ASSET_CKPT as _PBF_WL_ASSET,
+            DEFAULT_WORLDLA_MODEL_DIR as _PBF_WL_MODEL,
+            run_place_burger_fries_compiled_episodes,
+        )
+        live_summary = run_place_burger_fries_compiled_episodes(
+            plan,
+            cal,
+            output_dir=out_dir,
+            task_config_name=args.task_config,
+            episodes=args.episodes,
+            seed=args.seed,
+            pickup_steps=args.pickup_steps,
+            worldla_model_dir=args.worldla_model_dir or _PBF_WL_MODEL,
+            worldla_asset_checkpoint=args.worldla_asset_checkpoint or _PBF_WL_ASSET,
+            right_plan=load_and_compile_rule(args.right_rule, allow_missing_geometry=args.allow_missing_geometry) if args.right_rule else None,
+        )
+        print(json.dumps(live_summary, indent=2))
+        return 0
+    if plan.task == "place_cans_plasticbox":
+        from adapters.place_cans_plasticbox_compiled_runner import (
+            DEFAULT_WORLDLA_ASSET_CKPT as _PCP_WL_ASSET,
+            DEFAULT_WORLDLA_MODEL_DIR as _PCP_WL_MODEL,
+            run_place_cans_plasticbox_compiled_episodes,
+        )
+        live_summary = run_place_cans_plasticbox_compiled_episodes(
+            plan,
+            cal,
+            output_dir=out_dir,
+            task_config_name=args.task_config,
+            episodes=args.episodes,
+            seed=args.seed,
+            pickup_steps=args.pickup_steps,
+            worldla_model_dir=args.worldla_model_dir or _PCP_WL_MODEL,
+            worldla_asset_checkpoint=args.worldla_asset_checkpoint or _PCP_WL_ASSET,
+            right_plan=load_and_compile_rule(args.right_rule, allow_missing_geometry=args.allow_missing_geometry) if args.right_rule else None,
+        )
+        print(json.dumps(live_summary, indent=2))
+        return 0
     if plan.task == "place_bread_basket":
         from adapters.place_bread_basket_compiled_runner import (
             DEFAULT_WORLDLA_ASSET_CKPT as _PBB_WL_ASSET,
@@ -448,6 +807,85 @@ def main() -> int:
             pickup_steps=args.pickup_steps,
             worldla_model_dir=args.worldla_model_dir or _PBB_WL_MODEL,
             worldla_asset_checkpoint=args.worldla_asset_checkpoint or _PBB_WL_ASSET,
+            right_plan=load_and_compile_rule(args.right_rule, allow_missing_geometry=args.allow_missing_geometry) if args.right_rule else None,
+        )
+        print(json.dumps(live_summary, indent=2))
+        return 0
+    if plan.task == "dump_bin_bigbin":
+        from adapters.dump_bin_bigbin_compiled_runner import (
+            DEFAULT_WORLDLA_ASSET_CKPT as _DBB_WL_ASSET,
+            DEFAULT_WORLDLA_MODEL_DIR as _DBB_WL_MODEL,
+            run_dump_bin_bigbin_compiled_episodes,
+        )
+
+        return run_dump_bin_bigbin_compiled_episodes(
+            plan,
+            cal,
+            output_dir=args.output,
+            task_config_name=args.task_config,
+            episodes=args.episodes,
+            seed=args.seed,
+            pickup_steps=args.pickup_steps,
+            worldla_model_dir=args.worldla_model_dir or _DBB_WL_MODEL,
+            worldla_asset_checkpoint=args.worldla_asset_checkpoint or _DBB_WL_ASSET,
+        )
+
+    if plan.task == "hanging_mug":
+        from adapters.hanging_mug_compiled_runner import (
+            DEFAULT_WORLDLA_ASSET_CKPT as _HM_WL_ASSET,
+            DEFAULT_WORLDLA_MODEL_DIR as _HM_WL_MODEL,
+            run_hanging_mug_compiled_episodes,
+        )
+        live_summary = run_hanging_mug_compiled_episodes(
+            plan,
+            cal,
+            output_dir=out_dir,
+            task_config_name=args.task_config,
+            episodes=args.episodes,
+            seed=args.seed,
+            pickup_steps=args.pickup_steps,
+            worldla_model_dir=args.worldla_model_dir or _HM_WL_MODEL,
+            worldla_asset_checkpoint=args.worldla_asset_checkpoint or _HM_WL_ASSET,
+            right_plan=load_and_compile_rule(args.right_rule, allow_missing_geometry=args.allow_missing_geometry) if args.right_rule else None,
+        )
+        print(json.dumps(live_summary, indent=2))
+        return 0
+    if plan.task == "blocks_ranking_size":
+        from adapters.blocks_ranking_size_compiled_runner import (
+            DEFAULT_WORLDLA_ASSET_CKPT as _BS_WL_ASSET,
+            DEFAULT_WORLDLA_MODEL_DIR as _BS_WL_MODEL,
+            run_blocks_ranking_size_compiled_episodes,
+        )
+        live_summary = run_blocks_ranking_size_compiled_episodes(
+            plan,
+            cal,
+            output_dir=out_dir,
+            task_config_name=args.task_config,
+            episodes=args.episodes,
+            seed=args.seed,
+            pickup_steps=args.pickup_steps,
+            worldla_model_dir=args.worldla_model_dir or _BS_WL_MODEL,
+            worldla_asset_checkpoint=args.worldla_asset_checkpoint or _BS_WL_ASSET,
+            right_plan=load_and_compile_rule(args.right_rule, allow_missing_geometry=args.allow_missing_geometry) if args.right_rule else None,
+        )
+        print(json.dumps(live_summary, indent=2))
+        return 0
+    if plan.task == "blocks_ranking_rgb":
+        from adapters.blocks_ranking_rgb_compiled_runner import (
+            DEFAULT_WORLDLA_ASSET_CKPT as _BR_WL_ASSET,
+            DEFAULT_WORLDLA_MODEL_DIR as _BR_WL_MODEL,
+            run_blocks_ranking_rgb_compiled_episodes,
+        )
+        live_summary = run_blocks_ranking_rgb_compiled_episodes(
+            plan,
+            cal,
+            output_dir=out_dir,
+            task_config_name=args.task_config,
+            episodes=args.episodes,
+            seed=args.seed,
+            pickup_steps=args.pickup_steps,
+            worldla_model_dir=args.worldla_model_dir or _BR_WL_MODEL,
+            worldla_asset_checkpoint=args.worldla_asset_checkpoint or _BR_WL_ASSET,
             right_plan=load_and_compile_rule(args.right_rule, allow_missing_geometry=args.allow_missing_geometry) if args.right_rule else None,
         )
         print(json.dumps(live_summary, indent=2))

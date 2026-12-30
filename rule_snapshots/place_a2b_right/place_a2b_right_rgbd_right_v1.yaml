@@ -1,0 +1,65 @@
+schema: ula_demo_primitives_v1
+task: place_a2b_right
+description: pick up object A and place it to the right of object B
+geometry_schema_version: 1
+active_arms:
+- right
+bindings:
+  object: object
+  target: target_object
+  object_arm: right
+stages:
+- id: object_approach
+  primitive: move
+  arm: right
+  object: object
+  reference: object
+  controller: traditional
+  depends_on: []
+  geometry:
+    demonstrated_relations:
+    - name: approach
+      reference: object
+      controlled: recorded_ee
+      T_reference_controlled:
+      - [0.0, -1.0, 0.0, 0.0]
+      - [0.0, 0.0, 1.0, 0.0]
+      - [-1.0, 0.0, 0.0, 0.195]
+      - [0.0, 0.0, 0.0, 1.0]
+- id: object_grasp
+  primitive: grasp
+  arm: right
+  object: object
+  reference: object
+  controller: traditional
+  depends_on:
+  - object_approach
+  geometry:
+    demonstrated_relations:
+    - name: precontact
+      reference: object
+      controlled: recorded_ee
+      T_reference_controlled:
+      - [0.0, -1.0, 0.0, 0.0]
+      - [0.0, 0.0, 1.0, 0.0]
+      - [-1.0, 0.0, 0.0, 0.195]
+      - [0.0, 0.0, 0.0, 1.0]
+- id: object_place
+  primitive: place
+  arm: right
+  object: object
+  reference: target_object
+  controller: traditional
+  depends_on:
+  - object_grasp
+  geometry:
+    gripper_open_value: 1.0
+    demonstrated_relations:
+    - name: goal
+      reference: target_object
+      controlled: object
+      T_reference_controlled:
+      - [1.0, 0.0, 0.0, 0.13]
+      - [0.0, 1.0, 0.0, 0.0]
+      - [0.0, 0.0, 1.0, 0.0]
+      - [0.0, 0.0, 0.0, 1.0]

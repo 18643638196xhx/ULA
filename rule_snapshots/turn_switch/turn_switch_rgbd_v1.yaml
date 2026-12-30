@@ -1,0 +1,103 @@
+schema: ula_demo_primitives_v1
+task: turn_switch
+description: close gripper and push the switch along the demonstrated target poses
+geometry_schema_version: 1
+active_arms:
+- left
+- right
+bindings:
+  object: switch
+  target: switch
+  object_arm: left
+stages:
+- id: turn_switch
+  primitive: place
+  arm: left
+  object: switch
+  reference: switch
+  controller: traditional
+  executor: curobo
+  depends_on: []
+  geometry:
+    gripper_open_value: 0.0
+    demonstrated_relations:
+    - name: left_pre_push
+      reference: switch
+      controlled: recorded_ee
+      T_reference_controlled:
+      - - 0.9577105093065772
+        - 0.012974236950611728
+        - 0.28744086268185015
+        - -0.15991585487154
+      - - -0.012405834656996208
+        - 0.999915828434507
+        - -0.0037988567487015085
+        - 0.0011975646341409636
+      - - -0.28746595560205057
+        - 7.226121548628561e-05
+        - 0.9577908535521296
+        - 0.019926879548215592
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+    - name: left_push
+      reference: switch
+      controlled: recorded_ee
+      T_reference_controlled:
+      - - 0.9577105093065772
+        - 0.012974236950611728
+        - 0.28744086268185015
+        - -0.12160743449927694
+      - - -0.012405834656996208
+        - 0.999915828434507
+        - -0.0037988567487015085
+        - 0.0007013312478611165
+      - - -0.28746595560205057
+        - 7.226121548628561e-05
+        - 0.9577908535521296
+        - 0.008428241324133556
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+    - name: right_pre_push
+      reference: switch
+      controlled: recorded_ee
+      T_reference_controlled:
+      - - 0.9816981439164603
+        - -0.0036183046884123303
+        - 0.190409196474747
+        - -0.16451773225064292
+      - - 0.003565857843022708
+        - 0.9999934513062573
+        - 0.0006180634625671105
+        - -0.002344856092551806
+      - - -0.1904101858851578
+        - 7.222037260841419e-05
+        - 0.9817046174361195
+        - 0.004421633519953949
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+    - name: right_push
+      reference: switch
+      controlled: recorded_ee
+      T_reference_controlled:
+      - - 0.9816981439164603
+        - -0.0036183046884123303
+        - 0.190409196474747
+        - -0.12524980649398448
+      - - 0.003565857843022708
+        - 0.9999934513062573
+        - 0.0006180634625671105
+        - -0.002202221778830893
+      - - -0.1904101858851578
+        - 7.222037260841419e-05
+        - 0.9817046174361195
+        - -0.003194773915452309
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0

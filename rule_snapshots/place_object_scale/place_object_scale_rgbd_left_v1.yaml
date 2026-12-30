@@ -1,0 +1,122 @@
+schema: ula_demo_primitives_v1
+task: place_object_scale
+description: pick up the object and place it on the electronic scale
+geometry_schema_version: 1
+active_arms:
+- left
+bindings:
+  object: object
+  target: scale
+  object_arm: left
+stages:
+- id: object_approach
+  primitive: move
+  arm: left
+  object: object
+  reference: object
+  controller: traditional
+  depends_on: []
+  geometry:
+    demonstrated_relations:
+    - name: approach
+      reference: object
+      controlled: recorded_ee
+      T_reference_controlled:
+      - - 0.00757118898633774
+        - -0.9963901227016588
+        - -0.08455412751549657
+        - 0.0
+      - - 0.022936100232502254
+        - -0.08436126915403369
+        - 0.9961712260313715
+        - 0.0
+      - - -0.9997082636466792
+        - -0.009481542558802458
+        - 0.022214588613067965
+        - 0.195
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+- id: object_grasp
+  primitive: grasp
+  arm: left
+  object: object
+  reference: object
+  controller: vla
+  executor: local_policy
+  depends_on:
+  - object_approach
+  geometry:
+    demonstrated_relations:
+    - name: precontact
+      reference: object
+      controlled: recorded_ee
+      T_reference_controlled:
+      - - 0.00757118898633774
+        - -0.9963901227016588
+        - -0.08455412751549657
+        - 0.0
+      - - 0.022936100232502254
+        - -0.08436126915403369
+        - 0.9961712260313715
+        - 0.0
+      - - -0.9997082636466792
+        - -0.009481542558802458
+        - 0.022214588613067965
+        - 0.195
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+    - name: attachment
+      reference: recorded_ee
+      controlled: object
+      T_reference_controlled:
+      - - 0.007571188986337709
+        - 0.022936100232502237
+        - -0.9997082636466789
+        - 0.1641335986839194
+      - - -0.9963901227016585
+        - -0.08436126915403364
+        - -0.009481542558802484
+        - -0.11913879954205306
+      - - -0.08455412751549655
+        - 0.996171226031371
+        - 0.022214588613067958
+        - 0.43382359219638605
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+- id: object_place
+  primitive: place
+  arm: left
+  object: object
+  reference: scale
+  controller: traditional
+  depends_on:
+  - object_grasp
+  geometry:
+    gripper_open_value: 1.0
+    demonstrated_relations:
+    - name: goal
+      reference: scale
+      controlled: object
+      T_reference_controlled:
+      - - 0.9999410050311223
+        - 0.005245963869279856
+        - 0.00951137847166433
+        - 0.08692582170258831
+      - - -0.0052593535706061175
+        - 0.9999852127443958
+        - 0.0013832904845364209
+        - 0.4492086327697203
+      - - -0.009503981132577095
+        - -0.0014332325796836494
+        - 0.9999538090266991
+        - 0.021801149505669803
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0

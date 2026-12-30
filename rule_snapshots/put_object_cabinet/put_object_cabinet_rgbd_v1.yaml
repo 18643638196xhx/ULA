@@ -1,0 +1,47 @@
+schema: ula_demo_primitives_v1
+task: put_object_cabinet
+description: pull open the cabinet drawer and place the object inside
+geometry_schema_version: 1
+active_arms:
+- left
+- right
+bindings:
+  object: object
+  target: cabinet
+stages:
+- id: drawer_open
+  primitive: move
+  arm: left
+  object: cabinet
+  reference: cabinet
+  controller: traditional
+  depends_on: []
+  geometry:
+    demonstrated_relations:
+    - name: pull
+      reference: cabinet
+      controlled: recorded_ee
+      T_reference_controlled:
+      - [1.0, 0.0, 0.0, 0.0]
+      - [0.0, 1.0, 0.0, -0.16]
+      - [0.0, 0.0, 1.0, 0.13]
+      - [0.0, 0.0, 0.0, 1.0]
+- id: object_place
+  primitive: place
+  arm: right
+  object: object
+  reference: cabinet
+  controller: traditional
+  depends_on:
+  - drawer_open
+  geometry:
+    gripper_open_value: 1.0
+    demonstrated_relations:
+    - name: goal
+      reference: cabinet
+      controlled: object
+      T_reference_controlled:
+      - [1.0, 0.0, 0.0, 0.0]
+      - [0.0, 1.0, 0.0, 0.0]
+      - [0.0, 0.0, 1.0, 0.05]
+      - [0.0, 0.0, 0.0, 1.0]

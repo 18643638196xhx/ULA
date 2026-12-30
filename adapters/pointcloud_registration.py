@@ -4,6 +4,8 @@ This estimates observed rigid motion, not a semantic object coordinate frame.
 Symmetries, limited overlap and occlusion can make the motion ambiguous.
 """
 
+import os
+
 from dataclasses import asdict, dataclass
 
 import numpy as np
@@ -67,8 +69,25 @@ def estimate_pointcloud_motion(reference_points, observed_points, config=Registr
     """
     from scipy.spatial import cKDTree
 
+    if os.environ.get("ULA_GPU_ICP", "0") == "1":
+        try:
+            from .pointcloud_registration_gpu import estimate_pointcloud_motion_gpu
+            import sys as _sys, time as _t
+            _t0 = _t.perf_counter()
+            gpu_motion, gpu_audit = estimate_pointcloud_motion_gpu(
+                reference_points, observed_points, config)
+            if os.environ.get("ULA_PERF_TRACE", "0") == "1":
+                print("[perf] icp_gpu %7.1f ms" % ((_t.perf_counter() - _t0) * 1000),
+                      file=_sys.stderr, flush=True)
+            if gpu_audit.get("accepted"):
+                return gpu_motion, gpu_audit
+        except Exception:
+            pass  # 任何异常都回退到 CPU 实现
+
     reference = _cloud(reference_points, config)
     observed = _cloud(observed_points, config)
+    import time as _time
+    _cpu_t0 = _time.perf_counter()
     reference_tree, observed_tree = cKDTree(reference), cKDTree(observed)
     attempts = []
     solutions = []
@@ -124,6 +143,10 @@ def estimate_pointcloud_motion(reference_points, observed_points, config=Registr
     if not solutions:
         audit["failure_reason"] = "no_registration_passed_quality_gate"
         return None, audit
+    if os.environ.get("ULA_PERF_TRACE_CPU", "0") == "1":
+        import sys as _sys, time as _t
+        _sys.stderr.write("[perf] icp_cpu %7.1f ms\n" % ((_t.perf_counter() - _cpu_t0) * 1000))
+        _sys.stderr.flush()
     _, index, motion = min(solutions,key=lambda item:item[0])
     audit.update(selected_attempt=index, observed_rigid_motion=motion.tolist())
     return motion, audit

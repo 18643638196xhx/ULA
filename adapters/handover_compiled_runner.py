@@ -22,8 +22,8 @@ ROBOTWIN_ROOT = ULA_ROOT / "tra_pipe" / "RoboTwin"
 
 DEFAULT_LEFT_CKPT = ULA_ROOT / "checkpoints/pi05_handover_pickup50_10000_4gpu_20261107_v1/checkpoints/10000"
 DEFAULT_RIGHT_CKPT = ULA_ROOT / "checkpoints/pi05_handover_take50_10000_4gpu_20261107_v2/checkpoints/10000"
-DEFAULT_WORLDLA_MODEL_DIR = ULA_ROOT / "checkpoints/worldla_100k"
-DEFAULT_WORLDLA_ASSET_CKPT = ULA_ROOT / "checkpoints/worldla_assets"
+DEFAULT_WORLDLA_MODEL_DIR = ULA_ROOT / "checkpoints/worldla_merged"
+DEFAULT_WORLDLA_ASSET_CKPT = ULA_ROOT / "checkpoints/worldla_merged/assets"
 WORLDLA_HANDOVER_INSTRUCTION = "Pass the red block from the left arm to the right arm and put it on the blue pad."
 
 
@@ -298,14 +298,33 @@ def run_handover_compiled_episodes(
         raise ValueError(f"Unsupported policy_backend: {policy_backend!r}")
 
     from envs.handover_block import handover_block
+    from envs.utils.create_actor import UnStableError
 
     rows: list[dict[str, Any]] = []
+    next_seed = seed
     try:
         for idx in range(episodes):
-            ep_seed = seed + idx
+            t0 = time.perf_counter()
+            ep_seed = next_seed
+            while True:
+                task = handover_block()
+                try:
+                    task.setup_demo(now_ep_num=idx, seed=ep_seed, **cfg)
+                    next_seed = ep_seed + 1
+                    break
+                except Exception as exc:  # 按类名判定，跨模块类对象可能不一致
+                    if type(exc).__name__ != "UnStableError":
+                        raise
+                    print(f"[handover_block] ep={idx} seed={ep_seed} UnStableError ({exc}), skipping seed", flush=True)
+                    try:
+                        task.close_env()
+                    except Exception:
+                        pass
+                    ep_seed += 1
+                    if ep_seed > seed + episodes + 120:
+                        raise
             ep_dir = output_dir / f"episode_{idx:03d}_seed{ep_seed}"
-            ep_dir.mkdir(parents=True, exist_ok=False)
-            task = handover_block()
+            ep_dir.mkdir(parents=True, exist_ok=True)
             row: dict[str, Any] = {
                 "episode": idx,
                 "seed": ep_seed,
@@ -315,9 +334,7 @@ def run_handover_compiled_episodes(
                 "task_success": False,
                 "control_uses_object_truth": False,
             }
-            t0 = time.perf_counter()
             try:
-                task.setup_demo(now_ep_num=idx, seed=ep_seed, **cfg)
                 row["initialized"] = True
                 task.step_lim = pickup_steps + take_steps + 50
                 if policy_backend == "worldla":

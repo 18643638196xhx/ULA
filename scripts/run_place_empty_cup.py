@@ -144,7 +144,7 @@ def parse_args():
 def task_config(args):
     from scripts.run_place_empty_cup_vision import load_task_args
 
-    name = os.environ.get("ULA_TASK_CONFIG", "demo_clean")
+    name = getattr(args, "task_config", None) or os.environ.get("ULA_TASK_CONFIG", "demo_clean")
     config = load_task_args(str(ROBOTWIN / f"env_cfg/task_config/{name}.yml"), 0, arm=args.arm)
     # WorldLA consumes all three RGB views and the full dual-arm joint vector.
     config.update(enable_mplib=True, active_arm=None, head_camera_only=False,

@@ -1,0 +1,27 @@
+schema: ula_demo_primitives_v1
+task: shake_bottle_horizontally
+description: grasp the horizontal bottle from above, lift it, and shake it horizontally three times
+geometry_schema_version: 1
+active_arms:
+- left
+- right
+bindings:
+  object: bottle
+stages:
+- id: shake_bottle_horizontally
+  primitive: move
+  arm: auto
+  object: bottle
+  reference: bottle
+  controller: traditional
+  depends_on: []
+  geometry:
+    demonstrated_relations:
+    - name: lift
+      reference: bottle
+      controlled: recorded_ee
+      T_reference_controlled:
+      - [1.0, 0.0, 0.0, 0.0]
+      - [0.0, 1.0, 0.0, 0.0]
+      - [0.0, 0.0, 1.0, 0.18]
+      - [0.0, 0.0, 0.0, 1.0]

@@ -66,7 +66,7 @@ def scene_configuration(task_name,multi_view=False):
     spec=importlib.util.spec_from_file_location('ula_vision50_config',ROBOTWIN/'scripts/run_place_empty_cup_vision.py')
     module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
     config=module.load_task_args(str(ROBOTWIN/'env_cfg/task_config/demo_randomized.yml'),0,arm='auto')
-    config.update(task_name=task_name,eval_mode=True,eval_video_log=False,save_data=False,
+    config.update(task_name=task_name,active_arm=None,eval_mode=True,eval_video_log=False,save_data=False,
         need_plan=False,enable_mplib=False,head_camera_only=True,fast_eval_mode=True)
     config['data_type'].update(mesh_segmentation=False,actor_segmentation=False,pointcloud=False)
     if multi_view:

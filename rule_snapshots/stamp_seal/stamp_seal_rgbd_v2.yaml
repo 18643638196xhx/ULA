@@ -1,0 +1,146 @@
+schema: ula_demo_primitives_v1
+task: stamp_seal
+description: grasp the seal and stamp it onto the colored target pad
+geometry_schema_version: 1
+active_arms:
+- left
+- right
+bindings:
+  object: seal
+  target: target
+  object_arm: left
+stages:
+- id: stamp_seal
+  primitive: place
+  arm: left
+  object: seal
+  reference: target
+  controller: vla
+  executor: local_policy
+  depends_on: []
+  metadata:
+    yaw_constrained: false
+    object_xy_aspect: 1.205
+  geometry:
+    gripper_open_value: 1.0
+    demonstrated_relations:
+    - name: left_approach
+      reference: seal
+      controlled: recorded_ee
+      T_reference_controlled:
+      - - 0.0005053268652751575
+        - -0.9999998710192033
+        - -5.105228997370759e-05
+        - 0.0005755739681463506
+      - - 0.10017654541514215
+        - -1.7358086001895146e-07
+        - 0.9949696778036294
+        - -0.019770259782612567
+      - - -0.9949695494805093
+        - -0.0005078991503734698
+        - 0.10017653240657642
+        - 0.28936539067048106
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+    - name: right_approach
+      reference: seal
+      controlled: recorded_ee
+      T_reference_controlled:
+      - - -0.00014531612460144672
+        - -0.9999999894413563
+        - 7.14969903503615e-07
+        - 0.002646490955160563
+      - - -3.933854565374428e-06
+        - 7.15541563583999e-07
+        - 0.9999999999920064
+        - 0.0010289304985558953
+      - - -0.9999999894338742
+        - 0.000145316121787753
+        - -3.9339585036213265e-06
+        - 0.26206723367825335
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+    - name: left_attachment
+      reference: recorded_ee
+      controlled: seal
+      T_reference_controlled:
+      - - 0.0457467018149992
+        - 0.15287151951915962
+        - -0.9871866782898525
+        - 0.19189493366581434
+      - - -0.9989172307920046
+        - 0.015371529815272093
+        - -0.043909931655281606
+        - 0.018331926209357384
+      - - 0.008461991484446521
+        - 0.9881265175022079
+        - 0.1534091917359444
+        - -0.024058681686957878
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+    - name: right_attachment
+      reference: recorded_ee
+      controlled: seal
+      T_reference_controlled:
+      - - -0.00020468776011240577
+        - 0.0015580443678810776
+        - -0.9999987652995722
+        - 0.1626531923241219
+      - - -0.9999948120799231
+        - 0.0032143181613974495
+        - 0.00020969500742706184
+        - 0.0035425888608929257
+      - - 0.0032146409068027574
+        - 0.9999936203079023
+        - 0.0015573783532867498
+        - -0.001556835780079216
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+    - name: left_goal
+      reference: target
+      controlled: seal
+      T_reference_controlled:
+      - - 0.9999994852396286
+        - -0.0010146528854234936
+        - 0.0
+        - 0.0018064032934100582
+      - - 0.0010146528854234936
+        - 0.9999994852396286
+        - 0.0
+        - -0.0027529755393960013
+      - - 0.0
+        - 0.0
+        - 1.0
+        - 0.02038889015864298
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+    - name: right_goal
+      reference: target
+      controlled: seal
+      T_reference_controlled:
+      - - 0.9999974559499811
+        - -0.0022556802888774293
+        - 0.0
+        - -1.3369137263352648e-05
+      - - 0.0022556802888774293
+        - 0.9999974559499811
+        - 0.0
+        - -0.0012992816810907665
+      - - 0.0
+        - 0.0
+        - 1.0
+        - 0.020190947136831672
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0

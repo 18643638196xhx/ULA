@@ -37,7 +37,7 @@ ULA_ROOT = Path(__file__).resolve().parents[1]
 ROBOTWIN_ROOT = ULA_ROOT / "tra_pipe/RoboTwin"
 DEFAULT_HAMMER_INSTRUCTION = "Grab the hammer and beat the block."
 DEFAULT_HAMMER_TEMPLATE = (
-    ULA_ROOT / "results/demo_clean_pointcloud_templates_50_20261120/tasks/beat_block_hammer/template.npz"
+    ULA_ROOT / "derived/pointcloud_templates/beat_block_hammer/template.npz"
 )
 
 
@@ -76,7 +76,7 @@ def run_beat_block_hammer_compiled_episodes(
         output=output_dir,
         instruction=DEFAULT_HAMMER_INSTRUCTION,
         object_prompt="hammer|toy hammer|mallet",
-        target_prompt="block|wooden block|cube",
+        target_prompt="red block|red cube|wooden block",
         max_vla_steps=max(400, pickup_steps + 200),
     )
     cfg = mod.task_config(fake_args)
@@ -86,7 +86,7 @@ def run_beat_block_hammer_compiled_episodes(
 
     PERCEPTION_SPEC.update({
         "object_prompt": "hammer|toy hammer|mallet",
-        "support_prompt": "block|wooden block|cube",
+        "support_prompt": "red block|red cube|wooden block",
         "object_cad": None,
         "support_cad": None,
         "object_hints": None,
@@ -100,16 +100,26 @@ def run_beat_block_hammer_compiled_episodes(
     )
     policy = WorldLA(ULA_ROOT, worldla_model_dir, worldla_asset_checkpoint, chunk_steps=10)
 
+    from envs.utils.create_actor import UnStableError  # noqa: PLC0415
     rows: list[dict[str, Any]] = []
+    next_seed = seed
     try:
         for ep_idx in range(episodes):
-            ep_seed = seed + ep_idx
+            ep_seed = next_seed
+            next_seed += 1
             ep_dir = output_dir / f"episode_{ep_idx:03d}_seed{ep_seed}"
             ep_dir.mkdir(parents=True, exist_ok=True)
             t0 = time.perf_counter()
             task = beat_block_hammer()
             try:
-                task.setup_demo(now_ep_num=ep_idx, seed=ep_seed, **cfg)
+                while True:
+                    try:
+                        task.setup_demo(now_ep_num=ep_idx, seed=ep_seed, **cfg)
+                        break
+                    except UnStableError:
+                        ep_seed = next_seed
+                        next_seed += 1
+                        task = beat_block_hammer()
                 task.step_lim = max(400, pickup_steps + 200)
                 if not task.get_instruction():
                     task.set_instruction(fake_args.instruction)
@@ -155,8 +165,26 @@ def run_beat_block_hammer_compiled_episodes(
                     if stage.primitive == "grasp":
                         arm = stage.arm or "left"
                         policy.load()
-                        with mod.policy_without_truth(policy):
-                            res = _rollout_worldla_grasp(task, policy, arm, max_steps=pickup_steps)
+                        start_pose = list(ctx.robot_backend.get_arm_pose(arm))
+                        res: dict[str, Any] = {}
+                        for grasp_try in range(2):
+                            with mod.policy_without_truth(policy):
+                                res = _rollout_worldla_grasp(
+                                    task, policy, arm, max_steps=pickup_steps,
+                                    abort_on_empty_close_steps=12,
+                                )
+                            res["grasp_attempt"] = grasp_try + 1
+                            if res.get("physical_grasp_confirmed"):
+                                break
+                            if grasp_try == 0:
+                                ctx.robot_backend.set_gripper(arm, 1.0)
+                                if ctx.robot_backend.move_to_pose(arm, start_pose):
+                                    ctx.robot_backend.settle_to_pose(arm, start_pose, 0.015, 10.0, max_steps=40)
+                                if hasattr(policy, "reset"):
+                                    policy.reset()
+                                perception_cache.pop("hammer", None)
+                                _ensure_initial_perception()
+                                task.step_lim = int(task.take_action_cnt) + max(400, pickup_steps + 200)
                         att_mat = None
                         att_info = {}
                         if "hammer" in perception_cache and res.get("commands"):

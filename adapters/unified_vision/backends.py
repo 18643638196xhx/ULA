@@ -1,4 +1,6 @@
 """Shared semantic backend. Only generic prompts/masks cross this boundary."""
+import time as _time
+import os as _os
 from pathlib import Path
 from typing import Protocol
 import numpy as np
@@ -75,7 +77,10 @@ class DinoSamBackend:
         try:
             if recovery and old is not None:
                 self.model.box_threshold=min(old,self.config.recovery_detection_threshold)
-            return self.model._run_dino(rgb,prompt)
+            _t0 = _Perf.t()
+            _r = self.model._run_dino(rgb,prompt)
+            _Perf.log('dino', _t0)
+            return _r
         finally:
             if old is not None:self.model.box_threshold=old
 
@@ -161,14 +166,18 @@ class DinoSamBackend:
             else:
                 crop=rgb;origin=offset;key=(frame_key,tuple(offset),rgb.shape)
             if self.image_key!=key:
+                _t0=_Perf.t()
                 with torch.inference_mode(),torch.autocast('cuda',dtype=torch.bfloat16):model.sam.set_image(crop)
+                _Perf.log('sam_set_image', _t0)
                 self.image_key=key
             kwargs=dict(box=np.asarray(box)-origin,multimask_output=refine)
             if refine:
                 kwargs.update(point_coords=(seed_point(box,ctx,query)-origin[:2])[None],
                               point_labels=np.ones(1,np.int32))
             with torch.inference_mode(),torch.autocast('cuda',dtype=torch.bfloat16):
+                _t0=_Perf.t()
                 masks,sam_scores,_=model.sam.predict(**kwargs)
+                _Perf.log('sam_predict', _t0)
             choices=[]
             for mask,sam_score in zip(np.asarray(masks).reshape(-1,*crop.shape[:2]),np.asarray(sam_scores).reshape(-1)):
                 full=np.zeros((h,w),bool);x0,y0=origin[:2]
@@ -209,7 +218,26 @@ class DinoSamBackend:
         if self.cad_verifier is None:
             from .cad_backend import FoundationPoseVerifier
             self.cad_verifier=FoundationPoseVerifier(self.project_root,self.cad_output,self.config)
-        return self.cad_verifier.verify(record,specification)
+        _t0 = _Perf.t()
+        _r = self.cad_verifier.verify(record,specification)
+        _Perf.log('foundationpose', _t0)
+        return _r
 
     def cad_summary(self):
         return dict(initialized=False,weight_loads=0,cached_models=0) if self.cad_verifier is None else self.cad_verifier.summary()
+
+
+class _Perf:
+    """ULA_PERF_TRACE=1 时把各视觉子步骤耗时打到 stderr。"""
+    on = _os.environ.get("ULA_PERF_TRACE", "0") == "1"
+
+    @staticmethod
+    def t():
+        return _time.perf_counter()
+
+    @staticmethod
+    def log(name, t0):
+        if _Perf.on:
+            import sys as _sys
+            print("[perf] %-18s %7.1f ms" % (name, (_time.perf_counter() - t0) * 1000),
+                  file=_sys.stderr, flush=True)

@@ -13,6 +13,7 @@ external/
 *.hdf5
 *.mp4
 *.npz
+!/derived/pointcloud_templates/place_burger_fries/frenchfries_alt.npz
 *.pkl
 *.glb
 *.obj

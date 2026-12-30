@@ -57,17 +57,25 @@ class RuntimeContext:
     min_tcp_clearance_m: float = 0.035
     receiver_preapproach_standoff_m: float | None = None
     enable_approach_yaw_symmetry: bool = True
+    approach_yaw_candidates_by_arm: dict[str, tuple[float, ...]] | None = None
     handover_vla_handles_receiver_approach: bool = False
     object_radii_m: dict[str, float] = field(default_factory=dict)
+    object_cloud_fn: Callable[[str], Any] | None = None
+    axis_alignment_deg: dict[str, float] = field(default_factory=dict)
     uses_object_truth: bool = False
     bimanual_lifted_objects: set[str] = field(default_factory=set)
     grasp_start_ee_z: dict[str, float] = field(default_factory=dict)
     min_approach_hover_m: float | None = None
+    approach_handoff_z_offset_m: float = 0.0
+    approach_contact_shift_by_arm: dict[str, np.ndarray] = field(default_factory=dict)
     grasp_closure_ee_z: dict[str, float] = field(default_factory=dict)
     object_init_z_min: dict[str, float] = field(default_factory=dict)
     support_z_top: dict[str, float] = field(default_factory=dict)
     place_release_clearance_m: float = 0.015
     object_cloud_fn: Callable[[str], np.ndarray | None] | None = None
+
+    dual_vla_fn: Callable[[CompiledStage, CompiledStage, "RuntimeContext"], Mapping[str, Mapping[str, Any]]] | None = None
+    object_goal_fn: Callable[[CompiledStage, "RuntimeContext", np.ndarray], np.ndarray] | None = None
 
     def observe_entity(self, entity_name: str, reason: str, *, allow_cached: bool = False) -> np.ndarray:
         pose = self.perception_fn(entity_name, reason)
@@ -286,7 +294,10 @@ def _best_yaw_receiver_preapproach(
 
 
 def _approach_candidates(T_ref: np.ndarray, T_rel: np.ndarray, ctx: RuntimeContext, arm: str) -> list[tuple[float, np.ndarray, float]]:
-    yaws_gentle = (-20.0, 20.0, -35.0, 35.0, -50.0, 50.0)
+    if ctx.approach_yaw_candidates_by_arm and arm in ctx.approach_yaw_candidates_by_arm:
+        yaws_gentle = tuple(float(v) for v in ctx.approach_yaw_candidates_by_arm[arm])
+    else:
+        yaws_gentle = (-20.0, 20.0, -35.0, 35.0, -50.0, 50.0)
     yaws_other = (90.0, -90.0, 180.0, 135.0, -135.0)
     yaws_cardinal_other = (90.0, -90.0, 180.0)
     # Detect horizontal side-grasp vs top-down grasp purely from the base approach EE pointing axis
@@ -340,6 +351,14 @@ def _approach_candidates(T_ref: np.ndarray, T_rel: np.ndarray, ctx: RuntimeConte
             if dz != 0.0:
                 T_goal = T_goal.copy()
                 T_goal[2, 3] += dz
+            if arm in ctx.approach_contact_shift_by_arm:
+                _sh = np.asarray(ctx.approach_contact_shift_by_arm[arm], dtype=float).reshape(-1)
+                if len(_sh) >= 3 and np.all(np.isfinite(_sh[:3])):
+                    T_goal = T_goal.copy()
+                    T_goal[:3, 3] = T_goal[:3, 3] + _sh[:3]
+            if float(ctx.approach_handoff_z_offset_m) != 0.0:
+                T_goal = T_goal.copy()
+                T_goal[2, 3] = float(T_goal[2, 3]) + float(ctx.approach_handoff_z_offset_m)
             if ctx.min_approach_hover_m is not None:
                 min_z = float(pivot_xyz[2]) + float(ctx.min_approach_hover_m)
                 if float(T_goal[2, 3]) < min_z:
@@ -421,6 +440,72 @@ def _receiver_safe_preapproach_goal(
     }
 
 
+
+
+def _rotate_orientation(T_pose, delta_deg: float):
+    """Rotate only the orientation of a pose about world Z, keeping its position."""
+    if not delta_deg:
+        return T_pose
+    T = np.asarray(T_pose, dtype=float).copy()
+    T[:3, :3] = _rot_z(float(delta_deg))[:3, :3].dot(T[:3, :3])
+    return T
+
+
+def _principal_axis_short_yaw(points_world, jaw_axis_world, *, min_aspect: float = 1.35) -> float:
+    """Yaw (deg) that turns the gripper jaw axis onto the object's 2D short axis.
+
+    Pure geometry: only elongated (anisotropic) objects are rotated; round or
+    square objects keep the demonstrated orientation.
+    """
+    pts = np.asarray(points_world, dtype=float)
+    if pts.ndim != 2 or pts.shape[0] < 20 or pts.shape[1] < 2:
+        return 0.0
+    xy = pts[:, :2] - pts[:, :2].mean(axis=0)
+    if not np.all(np.isfinite(xy)):
+        return 0.0
+    vals, vecs = np.linalg.eigh(np.cov(xy.T))
+    order = np.argsort(vals)[::-1]
+    vals, vecs = vals[order], vecs[:, order]
+    aspect = float(np.sqrt(max(vals[0], 1e-9) / max(vals[1], 1e-9)))
+    if aspect < float(min_aspect):
+        return 0.0
+    major = float(np.arctan2(vecs[1, 0], vecs[0, 0]))
+    short = major + np.pi / 2.0
+    jaw = np.asarray(jaw_axis_world, dtype=float).reshape(-1)[:2]
+    if not np.all(np.isfinite(jaw)) or float(np.linalg.norm(jaw)) < 1e-9:
+        return 0.0
+    jaw_angle = float(np.arctan2(jaw[1], jaw[0]))
+    delta = (short - jaw_angle + np.pi / 2.0) % np.pi - np.pi / 2.0
+    return float(np.degrees(delta))
+
+
+def _move_approach_candidates(stage, ctx):
+    arm = stage.arm
+    rel = stage.relations["approach"]
+    T_ref = ctx.observe_entity(rel.reference, f"move_approach:{stage.stage_id}", allow_cached=True)
+    T_rel = np.asarray(rel.T_reference_controlled, dtype=float)
+    align_delta_deg = 0.0
+    if getattr(stage, "principal_axis_alignment", None) == "short_xy" and ctx.object_cloud_fn is not None:
+        try:
+            cloud = ctx.object_cloud_fn(rel.reference)
+        except Exception:
+            cloud = None
+        if cloud is not None and len(np.asarray(cloud)) >= 20:
+            jaw_world = np.asarray(T_ref, dtype=float)[:3, :3].dot(np.asarray(T_rel, dtype=float)[:3, :3][:, 1])
+            align_delta_deg = _principal_axis_short_yaw(cloud, jaw_world)
+            if abs(align_delta_deg) <= 0.5:
+                align_delta_deg = 0.0
+            else:
+                ctx.axis_alignment_deg[rel.reference] = float(align_delta_deg)
+                print(
+                    f"[axis-align] {stage.stage_id} ref={rel.reference} "
+                    f"delta_deg={align_delta_deg:.1f} (orientation only, approach point kept)",
+                    flush=True,
+                )
+    for yaw, goal, lift in _approach_candidates(T_ref, T_rel, ctx, arm):
+        yield yaw, _rotate_orientation(goal, align_delta_deg), lift
+
+
 def execute_move(stage: CompiledStage, ctx: RuntimeContext) -> StageExecutionOutcome:
     arm = stage.arm
     if arm is None:
@@ -439,10 +524,9 @@ def execute_move(stage: CompiledStage, ctx: RuntimeContext) -> StageExecutionOut
                     True, "deferred_to_handover_vla",
                     {"arm": arm, "reference": rel.reference, "skipped_prehandover_curobo": True},
                 )
-        T_ref = ctx.observe_entity(rel.reference, f"move_approach:{stage.stage_id}", allow_cached=True)
-        T_rel = np.asarray(rel.T_reference_controlled, dtype=float)
+        cands = list(_move_approach_candidates(stage, ctx))
         attempts = []
-        for yaw_deg, T_goal, lift_m in _approach_candidates(T_ref, T_rel, ctx, arm):
+        for yaw_deg, T_goal, lift_m in cands:
             info = _move_arm_to_recorded_ee_goal(ctx, arm, T_goal, label=f"approach_yaw{int(yaw_deg)}")
             info["yaw_deg"] = yaw_deg
             info["table_clearance_lift_m"] = lift_m
@@ -452,6 +536,30 @@ def execute_move(stage: CompiledStage, ctx: RuntimeContext) -> StageExecutionOut
                     stage.stage_id, stage.primitive, stage.controller, stage.executor,
                     True, "ok", {**info, "attempts": len(attempts)},
                 )
+        # Generic two-stage safe relay fallback: hover above (+Z) and slightly backed off, then descend to T_goal
+        for yaw_deg, T_goal, lift_m in cands[:2]:
+            cur_ee = ctx.current_ee_matrix(arm)
+            d_xy = cur_ee[:2, 3] - T_goal[:2, 3]
+            n_xy = float(np.linalg.norm(d_xy))
+            backoff = (0.03 * d_xy / n_xy) if n_xy > 1e-4 else np.zeros(2, dtype=float)
+            for relay_dz in (0.075, 0.055):
+                T_relay = T_goal.copy()
+                T_relay[0, 3] += float(backoff[0])
+                T_relay[1, 3] += float(backoff[1])
+                T_relay[2, 3] += relay_dz
+                r_info = _move_arm_to_recorded_ee_goal(ctx, arm, T_relay, label=f"approach_relay_z{int(relay_dz*1000)}")
+                if not r_info["reached"]:
+                    continue
+                info = _move_arm_to_recorded_ee_goal(ctx, arm, T_goal, label=f"approach_after_relay_yaw{int(yaw_deg)}")
+                info["yaw_deg"] = yaw_deg
+                info["table_clearance_lift_m"] = lift_m
+                info["via_relay_dz_m"] = relay_dz
+                attempts.append(info)
+                if info["reached"]:
+                    return StageExecutionOutcome(
+                        stage.stage_id, stage.primitive, stage.controller, stage.executor,
+                        True, "ok", {**info, "attempts": len(attempts)},
+                    )
         last = attempts[-1] if attempts else {}
         return StageExecutionOutcome(
             stage.stage_id, stage.primitive, stage.controller, stage.executor,
@@ -492,7 +600,10 @@ def execute_move(stage: CompiledStage, ctx: RuntimeContext) -> StageExecutionOut
         T_obj_upright = np.eye(4, dtype=float)
         T_obj_upright[:3, 3] = T_world_obj_goal[:3, 3]
         cand_goals: list[tuple[float, np.ndarray]] = []
-        if ctx.enable_approach_yaw_symmetry:
+        if ctx.object_goal_fn is not None:
+            T_world_obj_goal = np.asarray(ctx.object_goal_fn(stage, ctx, T_world_obj_goal.copy()), dtype=float)
+            cand_goals.append((0.0, T_world_obj_goal @ inv_att))
+        elif ctx.enable_approach_yaw_symmetry:
             T_best, best_yaw = _best_yaw_hand_goal_for_object_goal(T_world_obj_goal, attachment, ctx, arm)
             if ref_name == "workspace_origin":
                 cand_goals.append((0.0, hand_goal_for_object_goal(T_target, T_rel, attachment)))
@@ -502,7 +613,11 @@ def execute_move(stage: CompiledStage, ctx: RuntimeContext) -> StageExecutionOut
                     cand_goals.append((y, (T_world_obj_goal @ _rot_z(y)) @ inv_att))
             else:
                 cand_goals.append((float(best_yaw), T_best))
-                for y in (0.0, (best_yaw + 30.0) % 360.0, (best_yaw - 30.0) % 360.0):
+                extra_yaws = [0.0] + [
+                    (best_yaw + dy) % 360.0
+                    for dy in (30.0, -30.0, 60.0, -60.0, 90.0, -90.0, 120.0, -120.0, 150.0, -150.0, 180.0)
+                ]
+                for y in extra_yaws:
                     y_norm = float(y) % 360.0
                     if all(abs(((y_norm - prev + 180.0) % 360.0) - 180.0) > 1.0 for prev, _ in cand_goals):
                         cand_goals.append((y_norm, (T_obj_upright @ _rot_z(y_norm)) @ inv_att))
@@ -610,19 +725,35 @@ def execute_move(stage: CompiledStage, ctx: RuntimeContext) -> StageExecutionOut
         delta = np.clip(np.asarray(stage.motion_delta_xyz_m, dtype=float), -_clip, _clip)
         T_goal[:3, 3] = cur[:3, 3] + delta
     else:
+        delta = np.array([0.0, 0.0, float(ctx.retreat_lift_m)], dtype=float)
         T_goal[2, 3] = cur[2, 3] + ctx.retreat_lift_m
     info = _move_arm_to_recorded_ee_goal(ctx, arm, T_goal, label="retreat")
+    if not info.get("reached") and float(np.linalg.norm(delta)) > 0.04:
+        T_mid = cur.copy()
+        T_mid[:3, 3] = cur[:3, 3] + 0.5 * delta
+        mid_info = _move_arm_to_recorded_ee_goal(ctx, arm, T_mid, label="retreat_half1")
+        if mid_info.get("reached"):
+            info = _move_arm_to_recorded_ee_goal(ctx, arm, T_goal, label="retreat_half2")
+            info["segmented_retreat"] = True
+        if not info.get("reached"):
+            for scale in (0.75, 0.50):
+                T_scaled = cur.copy()
+                T_scaled[:3, 3] = cur[:3, 3] + float(scale) * delta
+                s_info = _move_arm_to_recorded_ee_goal(ctx, arm, T_scaled, label=f"retreat_scale{int(scale*100)}")
+                if s_info.get("reached"):
+                    info = s_info
+                    info["retreat_scale"] = scale
+                    break
     return StageExecutionOutcome(
         stage.stage_id, stage.primitive, stage.controller, stage.executor,
         info["reached"], "ok" if info["reached"] else "retreat_not_reached", info,
     )
 
 
-def execute_grasp(stage: CompiledStage, ctx: RuntimeContext) -> StageExecutionOutcome:
+def _prepare_grasp(stage, ctx):
     arm = stage.arm
-    obj_name = stage.object_name or "object"
     if arm is None:
-        return StageExecutionOutcome(stage.stage_id, stage.primitive, stage.controller, stage.executor, False, "missing_arm")
+        return StageExecutionOutcome(stage.stage_id, stage.primitive, stage.controller, stage.executor, False, "missing_arm"), {}
 
     details: dict[str, Any] = {}
     if "precontact" in stage.relations:
@@ -630,9 +761,11 @@ def execute_grasp(stage: CompiledStage, ctx: RuntimeContext) -> StageExecutionOu
         T_obj = ctx.observe_entity(rel.reference, f"grasp_precontact:{stage.stage_id}", allow_cached=True)
         T_rel = np.asarray(rel.T_reference_controlled, dtype=float)
         cur_ee = ctx.current_ee_matrix(arm)
+        axis_delta_deg = float(ctx.axis_alignment_deg.get(rel.reference, 0.0))
         cands = _approach_candidates(T_obj, T_rel, ctx, arm)
         best_check = None
         for yaw_deg, T_pre, lift_m in cands:
+            T_pre = _rotate_orientation(T_pre, axis_delta_deg)
             reached, pos_err, rot_err = _check_pose_reached(cur_ee, T_pre, ctx.pos_tol_m, ctx.rot_tol_deg)
             if best_check is None or pos_err < best_check["pos_err_m"]:
                 best_check = {"reached": reached, "pos_err_m": pos_err, "rot_err_deg": rot_err, "yaw_deg": yaw_deg}
@@ -642,6 +775,7 @@ def execute_grasp(stage: CompiledStage, ctx: RuntimeContext) -> StageExecutionOu
         if not best_check["reached"]:
             recovered = False
             for yaw_deg, T_pre, lift_m in cands:
+                T_pre = _rotate_orientation(T_pre, axis_delta_deg)
                 reapproach = _move_arm_to_recorded_ee_goal(ctx, arm, T_pre, label=f"grasp_precontact_yaw{int(yaw_deg)}")
                 details["precontact_recovery"] = reapproach
                 if reapproach["reached"]:
@@ -651,14 +785,30 @@ def execute_grasp(stage: CompiledStage, ctx: RuntimeContext) -> StageExecutionOu
                 return StageExecutionOutcome(
                     stage.stage_id, stage.primitive, stage.controller, stage.executor,
                     False, "precontact_not_reached", details,
-                )
+                ), details
 
     for _a in (arm, 'left', 'right'):
         try:
             ctx.grasp_start_ee_z[_a] = float(ctx.current_ee_matrix(_a)[2, 3])
         except Exception:
             pass
-    vla_res = dict(ctx.vla_fn(stage, ctx))
+    return None, details
+
+
+def execute_grasp(stage: CompiledStage, ctx: RuntimeContext) -> StageExecutionOutcome:
+    _obj_name = stage.object_name or "object"
+    if stage.arm and stage.arm in ctx.attachments and ctx.held_objects.get(stage.arm) == _obj_name:
+        return _finish_grasp(stage, ctx, ctx.vla_fn(stage, ctx), {"skipped_precontact_already_held": True})
+    failure, details = _prepare_grasp(stage, ctx)
+    if failure is not None:
+        return failure
+    return _finish_grasp(stage, ctx, ctx.vla_fn(stage, ctx), details)
+
+
+def _finish_grasp(stage, ctx, result, details):
+    arm = stage.arm
+    obj_name = stage.object_name or "object"
+    vla_res = dict(result)
     details["vla"] = vla_res
     if not bool(vla_res.get("success", False)):
         return StageExecutionOutcome(
@@ -685,6 +835,72 @@ def execute_grasp(stage: CompiledStage, ctx: RuntimeContext) -> StageExecutionOu
     details["attachment_source"] = source
     details["T_ee_object"] = attachment.tolist()
     return StageExecutionOutcome(stage.stage_id, stage.primitive, stage.controller, stage.executor, True, "ok", details)
+
+
+
+def _pair_failure(stage, reason, details=None):
+    return StageExecutionOutcome(
+        stage.stage_id, stage.primitive, stage.controller, stage.executor,
+        False, reason, details or {},
+    )
+
+
+def execute_move_pair(left, right, ctx):
+    move_both = getattr(ctx.robot_backend, "move_both_to_poses", None)
+    if not callable(move_both):
+        first = execute_move(left, ctx)
+        second = execute_move(right, ctx) if first.success else _pair_failure(right, "peer_approach_failed")
+        return first, second
+
+    stages = (left, right)
+    candidates = [list(_move_approach_candidates(stage, ctx)) for stage in stages]
+    choices = sorted(
+        ((i, j) for i in range(len(candidates[0])) for j in range(len(candidates[1]))),
+        key=lambda pair: (sum(pair), pair),
+    )
+    for i, j in choices:
+        selected = (candidates[0][i], candidates[1][j])
+        targets = [
+            matrix_to_pose_wxyz(reconcile_recorded_ee_to_plan_target(goal, ctx.calibration, stage.arm))
+            for stage, (_, goal, _) in zip(stages, selected)
+        ]
+        if not move_both(*targets):
+            continue
+        outcomes = []
+        settle = getattr(ctx.robot_backend, "settle_to_pose", None)
+        if callable(settle):
+            for stage, (_, goal, _) in zip(stages, selected):
+                current = ctx.current_ee_matrix(stage.arm)
+                if not _check_pose_reached(current, goal, ctx.pos_tol_m, ctx.rot_tol_deg)[0]:
+                    settle(stage.arm, matrix_to_pose_wxyz(goal), ctx.pos_tol_m, ctx.rot_tol_deg)
+        for stage, (yaw, goal, lift) in zip(stages, selected):
+            reached, pos_err, rot_err = _check_pose_reached(
+                ctx.current_ee_matrix(stage.arm), goal, ctx.pos_tol_m, ctx.rot_tol_deg,
+            )
+            outcomes.append(StageExecutionOutcome(
+                stage.stage_id, stage.primitive, stage.controller, stage.executor,
+                reached, "ok" if reached else "approach_not_reached",
+                dict(synchronized=True, yaw_deg=yaw, table_clearance_lift_m=lift,
+                     pos_err_m=pos_err, rot_err_deg=rot_err),
+            ))
+        return tuple(outcomes)
+    # Fallback: if simultaneous move_both_to_poses fails all candidate pairs, try sequential approach
+    first = execute_move(left, ctx)
+    if first.success:
+        second = execute_move(right, ctx)
+        return first, second
+    return tuple(_pair_failure(stage, "dual_approach_plan_failed") for stage in stages)
+
+
+def execute_grasp_pair(left, right, ctx):
+    stages = (left, right)
+    prepared = [_prepare_grasp(stage, ctx) for stage in stages]
+    if any(failure is not None for failure, _ in prepared):
+        return tuple(failure or _pair_failure(stage, "peer_precontact_failed", details)
+                     for stage, (failure, details) in zip(stages, prepared))
+    results = ctx.dual_vla_fn(left, right, ctx)
+    return tuple(_finish_grasp(stage, ctx, results[stage.arm], details)
+                 for stage, (_, details) in zip(stages, prepared))
 
 
 def execute_release(stage: CompiledStage, ctx: RuntimeContext) -> StageExecutionOutcome:
@@ -1136,6 +1352,14 @@ def execute_place(stage: CompiledStage, ctx: RuntimeContext) -> StageExecutionOu
 
     T_target_obj, leveled_tilt_deg = _level_small_goal_tilt(T_target_obj, max_tilt_deg=25.0)
     T_world_target = ctx.observe_entity(target_name, f"place_goal:{stage.stage_id}", allow_cached=True)
+    if ctx.object_goal_fn is not None:
+        resolved_goal = np.asarray(ctx.object_goal_fn(
+            stage, ctx, T_world_target @ T_target_obj,
+        ), dtype=float)
+        T_target_obj = np.linalg.solve(T_world_target, resolved_goal)
+        # Goal resolution may reobserve the held object and refine its
+        # attachment. Use the same estimate for the ensuing hand trajectory.
+        attachment = ctx.attachments[arm]
 
     # General anti-penetration minimum EE release height from observed support thickness
     obj_name = stage.object_name or ctx.held_objects.get(arm) or "object"
@@ -1153,7 +1377,14 @@ def execute_place(stage: CompiledStage, ctx: RuntimeContext) -> StageExecutionOu
         if ctx.enable_approach_yaw_symmetry else (0.0,)
     )
     cur_ee = ctx.current_ee_matrix(arm)
-    pivot_xyz = np.asarray(T_world_target, dtype=float)[:3, 3]
+    # A geometry-resolved goal fixes the held object's destination.  Wrist
+    # relaxation must rotate about that object, rather than an offset support
+    # frame (e.g. a skillet handle), or it displaces the requested landing point.
+    pivot_xyz = (
+        (T_world_target @ T_target_obj)[:3, 3]
+        if ctx.object_goal_fn is not None
+        else np.asarray(T_world_target, dtype=float)[:3, 3]
+    )
 
     def _build_place_cands(yaws_tuple: tuple[float, ...], tilt_deg: float) -> list[tuple[float, float, np.ndarray, float]]:
         out = []
@@ -1803,24 +2034,34 @@ def execute_strike(stage: CompiledStage, ctx: RuntimeContext) -> StageExecutionO
     cur_ee = ctx.current_ee_matrix(arm)
     cur_pos_err = float(np.linalg.norm(cur_ee[:3, 3] - T_ee_start[:3, 3]))
     cur_rot_err = rotation_error_deg(cur_ee[:3, :3], T_ee_start[:3, :3])
-    if ctx.attachments.get(arm) is not None and cur_pos_err <= 0.06 and cur_rot_err <= 25.0:
+    z_tilt_deg = float(abs(np.degrees(np.arcsin(np.clip(float(cur_ee[2, 2]), -1.0, 1.0))) - np.degrees(np.arcsin(np.clip(float(T_ee_start[2, 2]), -1.0, 1.0)))))
+    if ctx.attachments.get(arm) is not None and cur_pos_err <= 0.06 and (cur_rot_err <= 25.0 or z_tilt_deg <= 20.0):
         # Preceding held_transport already aligned the held tool over the target using runtime attachment;
-        # keep this attachment-aligned pose instead of overwriting it with the uncompensated demo EE pose.
+        # keep this attachment-aligned pose (allowing redundant world-Z yaw) instead of forcing demo yaw.
         attempts.append({
             "label": "strike_start_kept_attachment_aligned",
             "reached": True,
             "pos_err_m": cur_pos_err,
             "rot_err_deg": cur_rot_err,
+            "z_tilt_deg": z_tilt_deg,
         })
     else:
         info = _move_arm_to_recorded_ee_goal(ctx, arm, T_ee_start, label="strike_start")
         attempts.append({"label": "strike_start", **info})
-        # 交接点只是给 VLA 一个起始位，不需要精确到位：
-        # 规划器可能因为只差几厘米/十几度而拒绝，但实测已在阶段容差内就足以交给 VLA。
         handoff_within_stage_tolerance = bool(
             float(info.get("pos_err_m") or 1e9) <= ctx.pos_tol_m
             and float(info.get("rot_err_deg") or 1e9) <= ctx.rot_tol_deg
         )
+        if not (info.get("reached") or handoff_within_stage_tolerance) and ctx.enable_approach_yaw_symmetry:
+            T_rel_s = np.asarray(rel_start.T_reference_controlled, dtype=float)
+            for dy in (30.0, -30.0, 60.0, -60.0, 90.0, -90.0):
+                T_cand = (T_struck @ _rot_z(dy)) @ T_rel_s
+                c_info = _move_arm_to_recorded_ee_goal(ctx, arm, T_cand, label=f"strike_start_yaw{int(dy)}")
+                attempts.append({"label": f"strike_start_yaw{int(dy)}", **c_info})
+                if c_info.get("reached"):
+                    info = c_info
+                    handoff_within_stage_tolerance = True
+                    break
         if not (info.get("reached") or handoff_within_stage_tolerance):
             return StageExecutionOutcome(stage.stage_id, stage.primitive, stage.controller,
                                          stage.executor, False, "strike_start_not_reached",
@@ -1873,14 +2114,7 @@ def execute_strike(stage: CompiledStage, ctx: RuntimeContext) -> StageExecutionO
                                  stage.executor, True, "ok",
                                  {"attempts": attempts, "vla": vla_res})
 
-    # 3) 抬起撤离
-    _move_arm_to_recorded_ee_goal(ctx, arm, T_above, label="strike_retreat")
 
-    return StageExecutionOutcome(
-        stage.stage_id, stage.primitive, stage.controller, stage.executor, True, "ok",
-        {"attempts": attempts, "n_steps": n_steps,
-         "approach_m": approach, "travel_m": dist,
-         "T_reference_controlled_source": rel.source})
 
 
 
@@ -1906,3 +2140,25 @@ def execute_stage(stage: CompiledStage, ctx: RuntimeContext) -> StageExecutionOu
             False, f"no_executor_for_{stage.primitive}",
         )
     return fn(stage, ctx)
+
+
+def container_place_yaw_candidates(
+    base_quat_wxyz: Sequence[float],
+    *,
+    yaw_offsets_deg: tuple[float, ...] = (0.0, 45.0, -45.0, 90.0, -90.0, 135.0, -135.0, 180.0),
+) -> list[list[float]]:
+    """General world-Z yaw candidates for orientation-free container placement.
+
+    Starts from the demonstrated placement wrist quaternion (0 deg) and sweeps
+    around world Z so CuRobo can pick the most reachable top-down wrist yaw
+    without hardcoding any task-specific quaternion.
+    """
+    from scipy.spatial.transform import Rotation as _R
+    q = [float(v) for v in base_quat_wxyz]
+    R_base = _R.from_quat([q[1], q[2], q[3], q[0]]).as_matrix()
+    out: list[list[float]] = []
+    for deg in yaw_offsets_deg:
+        R_cand = _rot_z(float(deg))[:3, :3] @ R_base
+        q_xyzw = _R.from_matrix(R_cand).as_quat()
+        out.append([float(q_xyzw[3]), float(q_xyzw[0]), float(q_xyzw[1]), float(q_xyzw[2])])
+    return out

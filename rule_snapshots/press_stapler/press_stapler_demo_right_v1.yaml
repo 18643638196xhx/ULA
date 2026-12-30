@@ -1,0 +1,110 @@
+schema: ula_demo_primitives_v1
+task: press_stapler
+description: demonstration-extracted right-arm press_stapler rule
+geometry_schema_version: 1
+source_demo:
+  seed: 1
+  arm: right
+  task_config: demo_clean
+  frames: 104
+  official_success: true
+  uses_CAD: false
+  uses_actor_pose: false
+active_arms:
+- right
+bindings:
+  object: stapler
+  object_arm: right
+stages:
+- id: approach_stapler
+  primitive: move
+  role: approach
+  arm: right
+  object: stapler
+  reference: stapler
+  controller: deterministic
+  executor: motion_planner
+  depends_on: []
+  geometry:
+    demonstrated_relations:
+    - name: approach
+      reference: stapler
+      controlled: recorded_ee
+      frame: 41
+      T_reference_controlled:
+      - - -0.0011418923104310938
+        - -0.976897213769559
+        - -0.21370664428422398
+        - -0.004295050338995521
+      - - -0.00028518272134822484
+        - -0.21370645679702865
+        - 0.9768978805351537
+        - 0.0183676791343729
+      - - -0.9999993073761435
+        - 0.001176457620246707
+        - -3.456444619431842e-05
+        - 0.2207655067398847
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      source: synchronous_RGBD_demo
+- id: press_stapler
+  primitive: press
+  arm: right
+  object: stapler
+  reference: stapler
+  controller: deterministic
+  executor: motion_planner
+  depends_on:
+  - approach_stapler
+  geometry:
+    motion_delta_xyz_m:
+    - -0.0001907944679260254
+    - -0.0007143914699554443
+    - -0.06496691703796387
+    demonstrated_relations:
+    - name: contact_path
+      reference: stapler
+      controlled: recorded_ee
+      frame: 41
+      T_reference_controlled:
+      - - -0.0011418923104310938
+        - -0.976897213769559
+        - -0.21370664428422398
+        - -0.004295050338995521
+      - - -0.00028518272134822484
+        - -0.21370645679702865
+        - 0.9768978805351537
+        - 0.0183676791343729
+      - - -0.9999993073761435
+        - 0.001176457620246707
+        - -3.456444619431842e-05
+        - 0.2207655067398847
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      source: synchronous_RGBD_demo
+    - name: contact
+      reference: stapler
+      controlled: recorded_ee
+      frame: 103
+      T_reference_controlled:
+      - - -0.032351521213182736
+        - -0.973798838712432
+        - -0.22509820256392904
+        - -0.003617291374573575
+      - - -0.006543659075201863
+        - -0.2250048978369926
+        - 0.9743356590391592
+        - 0.01807204339992599
+      - - -0.9994551313596327
+        - 0.032994206638184836
+        - 0.000907043117081785
+        - 0.15579858970192084
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      source: synchronous_RGBD_demo

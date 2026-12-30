@@ -24,12 +24,14 @@ from adapters.primitive_executors import RuntimeContext
 from adapters.rule_compiler import CompiledRulePlan, CompiledStage, remap_single_arm_plan
 from adapters.rule_runtime import CompiledRuleRunner
 from adapters.runtime_frame_calibration import FrameCalibration
+from adapters.tabletop_template_matching import match_initial_templates
 from adapters.unified_perception import (
     PERCEPTION_SPEC,
     UnifiedPerceptionWorker,
     UnifiedVisionPerception,
     validate_pointcloud_against_template,
 )
+from adapters.unified_vision import TargetObservation
 from adapters.worldla import WorldLA
 
 
@@ -37,8 +39,45 @@ ULA_ROOT = Path(__file__).resolve().parents[1]
 ROBOTWIN_ROOT = ULA_ROOT / "tra_pipe/RoboTwin"
 DEFAULT_BREAD_INSTRUCTION = "Pick up the bread and place it into the bread basket."
 DEFAULT_BREAD_TEMPLATE = (
-    ULA_ROOT / "results/demo_clean_pointcloud_templates_50_20261120/tasks/place_bread_basket/template.npz"
+    ULA_ROOT / "derived/pointcloud_templates/place_bread_basket/template.npz"
 )
+
+
+BREAD_SEARCH_BANDS = (
+    ("left", "bread_0", -0.40, -0.11),
+    ("right", "bread_1", 0.11, 0.40),
+)
+
+
+def _match_bread_scene(depth, intrinsic, extrinsic, *, include_basket=False):
+    bread_targets = tuple(target for _, target, _, _ in BREAD_SEARCH_BANDS)
+    targets = (*bread_targets, "breadbasket") if include_basket else bread_targets
+    try:
+        return match_initial_templates(
+            depth, intrinsic, extrinsic, DEFAULT_BREAD_TEMPLATE, targets,
+            target_templates=dict.fromkeys(bread_targets, bread_targets),
+            x_ranges={target: (lower, upper) for _, target, lower, upper in BREAD_SEARCH_BANDS},
+        )
+    except (ValueError, RuntimeError) as error:
+        print(f"[place_bread_basket] depth template search unavailable: {error}", flush=True)
+        return {}
+
+
+def _known_target(role, match):
+    if match is None:
+        return None
+    return TargetObservation(
+        key=role, status="ok", required_available=True, fresh=True, points=match.points,
+        geometry={"position_world": match.center,
+                  "bounds_world": np.quantile(match.points, (0.01, 0.99), axis=0)},
+        assignment={"template_match": match.audit},
+    )
+
+
+def _measure_basket(perception, rgb, depth, intrinsic, extrinsic, match):
+    camera = dict(rgb=rgb, depth=depth, intrinsic_cv=intrinsic, extrinsic_cv=extrinsic)
+    return perception.support_only(camera, "head_camera",
+                                  initial_target=_known_target("support", match), save=True)
 
 
 def _mask_world_x_band(
@@ -141,7 +180,9 @@ def run_place_bread_basket_compiled_episodes(
                     task.setup_demo(now_ep_num=ep_idx, seed=ep_seed, **cfg)
                     next_seed = ep_seed + 1
                     break
-                except UnStableError as exc:
+                except Exception as exc:  # 按类名判定，跨模块类对象可能不一致
+                    if type(exc).__name__ != "UnStableError":
+                        raise
                     print(f"[place_bread_basket] ep={ep_idx} seed={ep_seed} UnStableError ({exc}); trying seed={ep_seed + 1}", flush=True)
                     try:
                         task.close_env()
@@ -177,46 +218,66 @@ def run_place_bread_basket_compiled_episodes(
                         ext = np.asarray(cam["extrinsic_cv"], dtype=float)
                         return rgb, depth, intr, ext
 
-                    # Detect breadbasket once from full frame
                     rgb0, depth0, intr0, ext0 = _get_cam()
+                    initial_matches = _match_bread_scene(depth0, intr0, ext0, include_basket=True)
+                    basket_match = initial_matches.get("breadbasket")
                     PERCEPTION_SPEC.update({
                         "object_prompt": "bread|bun|pastry|baguette|roll",
                         "support_prompt": "basket|bread basket|woven basket|tray",
                         "object_template": f"{DEFAULT_BREAD_TEMPLATE}#bread_0_points_world",
                         "support_template": f"{DEFAULT_BREAD_TEMPLATE}#breadbasket_points_world",
                     })
-                    est_bk = UnifiedVisionPerception(ULA_ROOT, ep_dir / "perception_basket", worker=worker).estimate(
-                        rgb0, depth0, intr0, ext0
+                    basket_perception = UnifiedVisionPerception(
+                        ULA_ROOT, ep_dir / "perception_basket", worker=worker,
                     )
+                    est_bk = _measure_basket(basket_perception, rgb0, depth0, intr0, ext0, basket_match)
                     pts_bk = np.asarray(est_bk.coaster_points_world, dtype=float)
                     basket_xyz = np.median(pts_bk, axis=0) if len(pts_bk) else np.asarray(est_bk.coaster_world_center, dtype=float)
                     basket_z_mid = float(np.percentile(pts_bk[:, 2], 50)) if len(pts_bk) >= 10 else float(basket_xyz[2])
-                    auto_table_h = (est_bk.observation_audit or {}).get("table_height_m")
+                    auto_table_h = (basket_match.audit["table_height_m"] if basket_match is not None
+                                    else est_bk.observation_audit.get("table_height_m"))
                     T_basket = np.eye(4, dtype=float)
                     T_basket[:3, 3] = basket_xyz
 
                     # Sequentially pick & place up to 2 breads outside the basket
                     for rnd in range(2):
-                        rgb_c, depth_c, intr_c, ext_c = _get_cam()
-                        # Scan left side (x in [-0.40, -0.11]) and right side (x in [0.11, 0.40])
+                        if rnd == 0:
+                            rgb_c, depth_c, intr_c, ext_c = rgb0, depth0, intr0, ext0
+                            matches = initial_matches
+                        else:
+                            rgb_c, depth_c, intr_c, ext_c = _get_cam()
+                            matches = _match_bread_scene(depth_c, intr_c, ext_c)
                         candidates: list[tuple[str, np.ndarray, np.ndarray]] = []
-                        for side, xmin, xmax, tpl_k in (
-                            ("left", -0.40, -0.11, "bread_0_points_world"),
-                            ("right", 0.11, 0.40, "bread_1_points_world"),
-                        ):
-                            rgb_m, depth_m = _mask_world_x_band(rgb_c, depth_c, intr_c, ext_c, x_min=xmin, x_max=xmax)
-                            if int(np.count_nonzero(depth_m > 0)) < 25:
-                                continue
+                        template_searches = [(band, matches[band[1]]) for band in BREAD_SEARCH_BANDS
+                                             if band[1] in matches]
+                        searches = template_searches + [(band, None) for band in BREAD_SEARCH_BANDS]
+                        accepted_template = False
+                        for (side, target, xmin, xmax), match in searches:
+                            if match is None:
+                                if accepted_template:
+                                    break
+                                rgb_m, depth_m = _mask_world_x_band(
+                                    rgb_c, depth_c, intr_c, ext_c, x_min=xmin, x_max=xmax,
+                                )
+                                if int(np.count_nonzero(depth_m > 0)) < 25:
+                                    continue
+                                tpl_k = f"{target}_points_world"
+                            else:
+                                rgb_m, depth_m = rgb_c, depth_c
+                                tpl_k = f"{match.audit['template']}_points_world"
                             PERCEPTION_SPEC.update({
                                 "object_prompt": "bread|bun|pastry|baguette|roll",
                                 "support_prompt": None,
                                 "object_template": f"{DEFAULT_BREAD_TEMPLATE}#{tpl_k}",
                                 "support_template": None,
                             })
+                            known = _known_target("object", match)
                             try:
+                                suffix = "_fallback" if match is None and target in matches else ""
                                 est_b = UnifiedVisionPerception(
-                                    ULA_ROOT, ep_dir / f"perception_r{rnd}_{side}", worker=worker
-                                ).estimate(rgb_m, depth_m, intr_c, ext_c)
+                                    ULA_ROOT, ep_dir / f"perception_r{rnd}_{side}{suffix}", worker=worker,
+                                ).estimate(rgb_m, depth_m, intr_c, ext_c,
+                                           initial_targets={"object": known} if known is not None else None)
                                 pts_b = np.asarray(est_b.cup_points_world, dtype=float)
                                 if len(pts_b):
                                     pts_b = pts_b[(pts_b[:, 0] >= xmin) & (pts_b[:, 0] <= xmax)]
@@ -234,6 +295,7 @@ def run_place_bread_basket_compiled_episodes(
                                     if valid_b:
                                         med_b = np.median(pts_b, axis=0)
                                         candidates.append((side, med_b, pts_b))
+                                        accepted_template = accepted_template or match is not None
                             except Exception:
                                 continue
 

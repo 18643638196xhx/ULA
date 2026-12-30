@@ -1,0 +1,143 @@
+schema: ula_demo_primitives_v1
+task: stack_bowls_two
+description: stack 2 bowls neatly at the center of the table
+geometry_schema_version: 1
+active_arms:
+- left
+- right
+bindings:
+  object: bowl1
+  target: table
+  object_arm: left
+stages:
+- id: stack_bowls
+  primitive: place
+  arm: left
+  object: bowl1
+  reference: table
+  controller: vla
+  executor: local_policy
+  depends_on: []
+  geometry:
+    gripper_open_value: 1.0
+    demonstrated_relations:
+    - name: left_approach
+      reference: bowl
+      controlled: recorded_ee
+      T_reference_controlled:
+      - - 0.000707190362039728
+        - -0.9999946582517315
+        - -0.003191136129149119
+        - -0.06655015323470473
+      - - 0.0022249654369171923
+        - -0.003189555561797869
+        - 0.9999924381034704
+        - 0.0004733452698842955
+      - - -0.9999972747015847
+        - -0.0007142851819312845
+        - 0.002222697928759426
+        - 0.2664452847748836
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+    - name: right_approach
+      reference: bowl
+      controlled: recorded_ee
+      T_reference_controlled:
+      - - 0.0002387308193755877
+        - -0.9999946043195949
+        - 0.0032763301562316882
+        - 0.07942926001004647
+      - - 0.002313961601347392
+        - 0.0032768738891610916
+        - 0.9999919538072404
+        - -2.3994639021612807e-05
+      - - -0.9999972942909912
+        - -0.0002311475963265308
+        - 0.002314731406738685
+        - 0.2650816621067472
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+    - name: left_attachment
+      reference: recorded_ee
+      controlled: bowl
+      T_reference_controlled:
+      - - 0.000760186347793927
+        - 0.0011704684504963351
+        - -0.9999990260596869
+        - 0.16995285196835908
+      - - -0.9999995448523148
+        - -0.0005756617117480551
+        - -0.0007608605367013807
+        - -0.06476532734161991
+      - - -0.0005765517143412877
+        - 0.9999991493082379
+        - 0.0011700303075861177
+        - -0.0006572575742983255
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+    - name: right_attachment
+      reference: recorded_ee
+      controlled: bowl
+      T_reference_controlled:
+      - - 0.00030173202395354003
+        - 0.0016208069501549903
+        - -0.9999986409703846
+        - 0.169835483970308
+      - - -0.9999989286386272
+        - 0.001432855685073832
+        - -0.000299409725143272
+        - 0.07863011046115545
+      - - 0.0014323684524170743
+        - 0.99999765995197
+        - 0.0016212375521308608
+        - -0.0006101697099662184
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+    - name: bowl1_place
+      reference: table
+      controlled: bowl1
+      T_reference_controlled:
+      - - 1.0
+        - 0.0
+        - 0.0
+        - -0.023058917576632185
+      - - 0.0
+        - 1.0
+        - 0.0
+        - -0.09843745491313789
+      - - 0.0
+        - 0.0
+        - 1.0
+        - 0.03789690563740922
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+    - name: bowl2_stack
+      reference: bowl1
+      controlled: bowl2
+      T_reference_controlled:
+      - - 1.0
+        - 0.0
+        - 0.0
+        - 0.014602032731885248
+      - - 0.0
+        - 1.0
+        - 0.0
+        - -0.013979783124550421
+      - - 0.0
+        - 0.0
+        - 1.0
+        - 0.03039019479283045
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0

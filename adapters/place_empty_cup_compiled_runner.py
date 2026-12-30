@@ -1,6 +1,12 @@
 """Live RoboTwin runner for compiled place_empty_cup rules (zero CAD, zero object truth)."""
 from __future__ import annotations
 
+try:  # 场景不稳定异常：RoboTwin 在 setup 阶段抛出
+    from envs.utils.create_actor import UnStableError
+except Exception:  # pragma: no cover
+    class UnStableError(Exception):
+        pass
+
 import json
 import os
 import time
@@ -15,6 +21,7 @@ from adapters.handover_compiled_runner import (
     DEFAULT_WORLDLA_MODEL_DIR,
     RoboTwinRobotBackend,
 )
+from adapters.tabletop_template_matching import estimate_template_first
 from adapters.unified_perception import PERCEPTION_SPEC, UnifiedPerceptionWorker, UnifiedVisionPerception
 from adapters.pillbottle_compiled_runner import (
     _closure_attachment_for_arm,
@@ -82,8 +89,8 @@ def run_place_empty_cup_compiled_episodes(
         "support_cad": None,
         "object_hints": None,
         "support_hints": None,
-        "object_template": str(ULA_ROOT / "results/demo_clean_templates_smoke_cup_20261120/tasks/place_empty_cup/template.npz#cup_points_world"),
-        "support_template": str(ULA_ROOT / "results/demo_clean_templates_smoke_cup_20261120/tasks/place_empty_cup/template.npz#coaster_points_world"),
+        "object_template": str(ULA_ROOT / "derived/pointcloud_templates/place_empty_cup/template.npz#cup_points_world"),
+        "support_template": str(ULA_ROOT / "derived/pointcloud_templates/place_empty_cup/template.npz#coaster_points_world"),
     })
     worker = UnifiedPerceptionWorker(
         ULA_ROOT,
@@ -119,7 +126,9 @@ def run_place_empty_cup_compiled_episodes(
                         depth = depth * 1000.0
                     intr = np.asarray(cam["intrinsic_cv"], dtype=float)
                     ext = np.asarray(cam["extrinsic_cv"], dtype=float)
-                    est = perception.estimate(rgb, depth, intr, ext)
+                    est = estimate_template_first(
+                        "place_empty_cup", perception, rgb, depth, intr, ext,
+                    )
                     pts = np.asarray(est.cup_points_world, dtype=float)
                     cup_xyz = np.median(pts, axis=0) if len(pts) else np.asarray(est.cup_world_center, dtype=float)
                     coaster_xyz = np.asarray(est.coaster_world_center, dtype=float)

@@ -1,5 +1,6 @@
 """Known cup CAD experiment; all live object geometry is visually estimated."""
 import json
+import os
 from pathlib import Path
 import time
 

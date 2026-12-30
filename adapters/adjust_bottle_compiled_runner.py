@@ -36,7 +36,7 @@ ULA_ROOT = Path(__file__).resolve().parents[1]
 ROBOTWIN_ROOT = ULA_ROOT / "tra_pipe/RoboTwin"
 DEFAULT_BOTTLE_INSTRUCTION = "Pick up the bottle on the table head-up with the correct arm."
 DEFAULT_BOTTLE_TEMPLATE = (
-    ULA_ROOT / "results/demo_clean_pointcloud_templates_50_20261120/tasks/adjust_bottle/template.npz"
+    ULA_ROOT / "derived/pointcloud_templates/adjust_bottle/template.npz"
 )
 
 
@@ -60,6 +60,7 @@ def run_adjust_bottle_compiled_episodes(
     os.chdir(ROBOTWIN_ROOT)
     mod = _load_pillbottle_script()
     from envs.adjust_bottle import adjust_bottle
+    from envs.utils.create_actor import UnStableError
 
     fake_args = SimpleNamespace(
         task_config=task_config_name,
@@ -100,18 +101,30 @@ def run_adjust_bottle_compiled_episodes(
     policy = WorldLA(ULA_ROOT, worldla_model_dir, worldla_asset_checkpoint, chunk_steps=10)
 
     rows: list[dict[str, Any]] = []
+    next_seed = seed
     try:
         for ep_idx in range(episodes):
-            ep_seed = seed + ep_idx
+            ep_seed = next_seed
+            next_seed += 1
             ep_dir = output_dir / f"episode_{ep_idx:03d}_seed{ep_seed}"
             ep_dir.mkdir(parents=True, exist_ok=True)
             t0 = time.perf_counter()
+            timing: dict[str, float] = {}
             task = adjust_bottle()
+            timing["construct"] = time.perf_counter() - t0
             try:
-                task.setup_demo(now_ep_num=ep_idx, seed=ep_seed, **cfg)
+                while True:
+                    try:
+                        task.setup_demo(now_ep_num=ep_idx, seed=ep_seed, **cfg)
+                        break
+                    except UnStableError:
+                        ep_seed = next_seed
+                        next_seed += 1
+                        task = adjust_bottle()
                 task.step_lim = max(400, pickup_steps + 200)
                 if not task.get_instruction():
                     task.set_instruction(fake_args.instruction)
+                timing["setup"] = time.perf_counter() - t0
 
                 perception_cache: dict[str, np.ndarray] = {}
                 perception_meta: dict[str, Any] = {}
@@ -128,7 +141,9 @@ def run_adjust_bottle_compiled_episodes(
                         depth = depth * 1000.0
                     intr = np.asarray(cam["intrinsic_cv"], dtype=float)
                     ext = np.asarray(cam["extrinsic_cv"], dtype=float)
+                    _tp = time.perf_counter()
                     est = perception.estimate(rgb, depth, intr, ext)
+                    timing["perception"] = timing.get("perception", 0.0) + (time.perf_counter() - _tp)
                     pts = np.asarray(est.cup_points_world, dtype=float)
                     bottle_xyz = np.median(pts, axis=0) if len(pts) else np.asarray(est.cup_world_center, dtype=float)
                     T_bottle = np.eye(4, dtype=float)
@@ -166,6 +181,8 @@ def run_adjust_bottle_compiled_episodes(
                                     ctx.robot_backend.settle_to_pose(arm, start_pose, 0.015, 10.0, max_steps=40)
                                 if hasattr(policy, "reset"):
                                     policy.reset()
+                                perception_cache.pop("bottle", None)
+                                _ensure_initial_perception()
                                 task.step_lim = int(task.take_action_cnt) + max(400, pickup_steps + 200)
                         att_mat = None
                         att_info: dict[str, Any] = {}
@@ -189,7 +206,7 @@ def run_adjust_bottle_compiled_episodes(
                         return res
                     return {"success": False, "reason": f"unsupported_vla_primitive:{stage.primitive}"}
 
-                chosen_arm = plan.active_arms[0] if plan.active_arms else "left"
+                chosen_arm: str | None = None
                 with mod.ObjectTruthTerminationGuard(task):
                     mod.snapshot(task, ep_dir, "initial")
                     try:
@@ -198,6 +215,10 @@ def run_adjust_bottle_compiled_episodes(
                         cos_yaw = float(perception_cache["bottle"][0, 0])
                         chosen_arm = "left" if cos_yaw >= 0.0 else "right"
                         if chosen_arm == "right" and right_plan is not None:
+                            # Left-arm template has yaw=0 for left-side bottles and yaw~180deg for right-side bottles,
+                            # whereas right_plan relations are expressed in the right-side canonical frame (yaw~0).
+                            Rz_pi = np.diag([-1.0, -1.0, 1.0])
+                            perception_cache["bottle"][:3, :3] = perception_cache["bottle"][:3, :3] @ Rz_pi
                             ep_plan = right_plan
                         elif chosen_arm == "left" and plan.active_arms == ("left",):
                             ep_plan = plan
@@ -214,7 +235,9 @@ def run_adjust_bottle_compiled_episodes(
                             uses_object_truth=False,
                         )
                         runner = CompiledRuleRunner(ep_plan, ctx)
+                        _tp = time.perf_counter()
                         run_result = runner.run()
+                        timing["stages"] = time.perf_counter() - _tp
                     except Exception as exc:
                         run_result = {
                             "success": False,
@@ -230,7 +253,9 @@ def run_adjust_bottle_compiled_episodes(
                     or run_result.get("success")
                     or (len(stages_list) > 0 and all(bool(s.get("success")) for s in stages_list))
                 )
+                _tp = time.perf_counter()
                 task_success = bool(task.check_success())
+                timing["eval"] = time.perf_counter() - _tp
                 fp0 = np.asarray(task.bottle.get_functional_point(0), dtype=float)
                 qtag = int(getattr(task, "qpose_tag", -1))
                 final_eval = {
@@ -249,6 +274,7 @@ def run_adjust_bottle_compiled_episodes(
                     "failure_stage": run_result.get("failed_stage") or run_result.get("failure_stage"),
                     "failure_reason": run_result.get("failure_reason") or run_result.get("reason"),
                     "elapsed_s": round(time.perf_counter() - t0, 3),
+                    "timing": {k: round(float(v), 3) for k, v in timing.items()},
                     "final_evaluation": final_eval,
                 }
                 rows.append(row)
@@ -282,10 +308,17 @@ def run_adjust_bottle_compiled_episodes(
                 print(f"[{ep_seed}] 场景/运行异常，记为失败并继续: {type(exc).__name__}", flush=True)
                 continue
             finally:
+                _tp = time.perf_counter()
                 try:
                     task.close_env()
                 except Exception:
                     pass
+                timing["close"] = time.perf_counter() - _tp
+                timing["total"] = time.perf_counter() - t0
+                print(
+                    "[timing] " + " ".join(f"{k}={v:.1f}s" for k, v in timing.items()),
+                    flush=True,
+                )
     finally:
         worker.close()
         os.chdir(old_cwd)

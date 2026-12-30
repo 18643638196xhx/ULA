@@ -1,6 +1,12 @@
 """Live RoboTwin runner for compiled move_stapler_pad rules (unified vision + single template, zero CAD, zero truth)."""
 from __future__ import annotations
 
+try:  # 场景不稳定异常：RoboTwin 在 setup 阶段抛出
+    from envs.utils.create_actor import UnStableError
+except Exception:  # pragma: no cover
+    class UnStableError(Exception):
+        pass
+
 import json
 import os
 import time
@@ -24,20 +30,42 @@ from adapters.primitive_executors import RuntimeContext
 from adapters.rule_compiler import CompiledRulePlan, CompiledStage, remap_single_arm_plan
 from adapters.rule_runtime import CompiledRuleRunner
 from adapters.runtime_frame_calibration import FrameCalibration
+from adapters.tabletop_template_matching import match_initial_templates
 from adapters.unified_perception import (
     PERCEPTION_SPEC,
     UnifiedPerceptionWorker,
     UnifiedVisionPerception,
     estimate_template_z_yaw_rotation,
 )
+from adapters.unified_vision import TargetObservation
 from adapters.worldla import WorldLA
 
 ULA_ROOT = Path(__file__).resolve().parents[1]
 ROBOTWIN_ROOT = ULA_ROOT / "tra_pipe/RoboTwin"
 DEFAULT_STAPLER_INSTRUCTION = "Move the stapler onto the rectangular pad."
 DEFAULT_STAPLER_TEMPLATE = (
-    ULA_ROOT / "results/demo_clean_pointcloud_templates_50_20261120/tasks/move_stapler_pad/template.npz"
+    ULA_ROOT / "derived/pointcloud_templates/move_stapler_pad/template.npz"
 )
+
+
+def _estimate_stapler_pad(perception, rgb, depth, intrinsic, extrinsic):
+    matches = match_initial_templates(
+        depth, intrinsic, extrinsic, DEFAULT_STAPLER_TEMPLATE, ("stapler", "pad"),
+    )
+    initial_targets = {}
+    for target, role in (("stapler", "object"), ("pad", "support")):
+        match = matches.get(target)
+        if match is None:
+            continue
+        initial_targets[role] = TargetObservation(
+            key=role, status="ok", required_available=True, fresh=True, points=match.points,
+            geometry={
+                "position_world": match.center,
+                "bounds_world": np.quantile(match.points, (0.01, 0.99), axis=0),
+            },
+            assignment={"template_match": match.audit},
+        )
+    return perception.estimate(rgb, depth, intrinsic, extrinsic, initial_targets=initial_targets)
 
 
 def run_move_stapler_pad_compiled_episodes(
@@ -127,7 +155,7 @@ def run_move_stapler_pad_compiled_episodes(
                         depth = depth * 1000.0
                     intr = np.asarray(cam["intrinsic_cv"], dtype=float)
                     ext = np.asarray(cam["extrinsic_cv"], dtype=float)
-                    est = perception.estimate(rgb, depth, intr, ext)
+                    est = _estimate_stapler_pad(perception, rgb, depth, intr, ext)
                     pts = np.asarray(est.cup_points_world, dtype=float)
                     stapler_xyz = np.median(pts, axis=0) if len(pts) else np.asarray(est.cup_world_center, dtype=float)
                     pad_xyz = np.asarray(est.coaster_world_center, dtype=float)

@@ -1,0 +1,143 @@
+schema: ula_demo_primitives_v1
+task: place_dual_shoes
+description: grasp both shoes and place them neatly into the shoe box facing left
+geometry_schema_version: 1
+active_arms:
+- left
+- right
+bindings:
+  object: left_shoe
+  target: shoe_box
+  object_arm: left
+stages:
+- id: place_dual_shoes
+  primitive: place
+  arm: left
+  object: left_shoe
+  reference: shoe_box
+  controller: vla
+  executor: local_policy
+  depends_on: []
+  geometry:
+    gripper_open_value: 1.0
+    demonstrated_relations:
+    - name: left_approach
+      reference: left_shoe
+      controlled: recorded_ee
+      T_reference_controlled:
+      - - -0.08669030401556935
+        - 0.03263328677885703
+        - -0.9957006878493642
+        - 0.012372973384685584
+      - - 0.0006892160194527213
+        - -0.9994611546851314
+        - -0.03281653937791551
+        - -0.004082382440672633
+      - - -0.9962350707393142
+        - -0.0035311286400562247
+        - 0.08662109996739073
+        - 0.27608783143335036
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+    - name: right_approach
+      reference: right_shoe
+      controlled: recorded_ee
+      T_reference_controlled:
+      - - -0.0013417978425027917
+        - 0.010306363378078078
+        - 0.9999459877675735
+        - 0.006750411231344677
+      - - 0.0010945817476589951
+        - 0.9999463040439094
+        - -0.010304897851153176
+        - -0.00817699227384161
+      - - -0.9999985007335497
+        - 0.0010806955371513438
+        - -0.0013530069506230702
+        - 0.27678147625780924
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+    - name: left_attachment
+      reference: recorded_ee
+      controlled: left_shoe
+      T_reference_controlled:
+      - - 0.0
+        - 0.0
+        - -1.0
+        - 0.175
+      - - 0.0
+        - -1.0
+        - 0.0
+        - 0.0
+      - - -1.0
+        - 0.0
+        - 0.0
+        - 0.0
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+    - name: right_attachment
+      reference: recorded_ee
+      controlled: right_shoe
+      T_reference_controlled:
+      - - 0.0
+        - 0.0
+        - -1.0
+        - 0.177
+      - - 0.0
+        - 1.0
+        - 0.0
+        - 0.0
+      - - 1.0
+        - 0.0
+        - 0.0
+        - 0.0
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+    - name: left_goal
+      reference: shoe_box
+      controlled: left_shoe
+      T_reference_controlled:
+      - - 1.0
+        - 0.0
+        - 0.0
+        - 0.0
+      - - 0.0
+        - 1.0
+        - 0.0
+        - -0.036
+      - - 0.0
+        - 0.0
+        - 1.0
+        - 0.015
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+    - name: right_goal
+      reference: shoe_box
+      controlled: right_shoe
+      T_reference_controlled:
+      - - 1.0
+        - 0.0
+        - 0.0
+        - 0.0
+      - - 0.0
+        - 1.0
+        - 0.0
+        - 0.036
+      - - 0.0
+        - 0.0
+        - 1.0
+        - 0.015
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0

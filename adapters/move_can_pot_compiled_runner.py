@@ -1,6 +1,12 @@
 """Live RoboTwin runner for compiled move_can_pot rules (unified vision + single template, zero CAD, zero truth)."""
 from __future__ import annotations
 
+try:  # 场景不稳定异常：RoboTwin 在 setup 阶段抛出
+    from envs.utils.create_actor import UnStableError
+except Exception:  # pragma: no cover
+    class UnStableError(Exception):
+        pass
+
 import json
 import os
 import time
@@ -36,7 +42,7 @@ ULA_ROOT = Path(__file__).resolve().parents[1]
 ROBOTWIN_ROOT = ULA_ROOT / "tra_pipe/RoboTwin"
 DEFAULT_CAN_INSTRUCTION = "Put the sauce can next to the pot."
 DEFAULT_CAN_TEMPLATE = (
-    ULA_ROOT / "results/demo_clean_pointcloud_templates_50_20261120/tasks/move_can_pot/template.npz"
+    ULA_ROOT / "derived/pointcloud_templates/move_can_pot/template.npz"
 )
 
 
@@ -100,15 +106,31 @@ def run_move_can_pot_compiled_episodes(
     policy = WorldLA(ULA_ROOT, worldla_model_dir, worldla_asset_checkpoint, chunk_steps=10)
 
     rows: list[dict[str, Any]] = []
+    next_seed = seed
     try:
         for ep_idx in range(episodes):
-            ep_seed = seed + ep_idx
+            t0 = time.perf_counter()
+            ep_seed = next_seed
+            while True:
+                task = move_can_pot()
+                try:
+                    task.setup_demo(now_ep_num=ep_idx, seed=ep_seed, **cfg)
+                    next_seed = ep_seed + 1
+                    break
+                except Exception as exc:  # 按类名判定，跨模块类对象可能不一致
+                    if type(exc).__name__ != "UnStableError":
+                        raise
+                    print(f"[move_can_pot] ep={ep_idx} seed={ep_seed} UnStableError ({exc}), skipping seed", flush=True)
+                    try:
+                        task.close_env()
+                    except Exception:
+                        pass
+                    ep_seed += 1
+                    if ep_seed > seed + episodes + 120:
+                        raise
             ep_dir = output_dir / f"episode_{ep_idx:03d}_seed{ep_seed}"
             ep_dir.mkdir(parents=True, exist_ok=True)
-            t0 = time.perf_counter()
-            task = move_can_pot()
             try:
-                task.setup_demo(now_ep_num=ep_idx, seed=ep_seed, **cfg)
                 task.step_lim = max(400, pickup_steps + 200)
                 if not task.get_instruction():
                     task.set_instruction(fake_args.instruction)

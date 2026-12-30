@@ -1,0 +1,218 @@
+schema: ula_demo_primitives_v1
+task: open_microwave
+description: approach microwave handle with left arm (CuRobo), grasp handle (WorldLA),
+  and pull door open along circular hinge arc (CuRobo)
+geometry_schema_version: 1
+active_arms:
+- left
+task_intents:
+- pull
+bindings:
+  object: microwave
+  source: explicit_specification
+stages:
+- id: left_000_move
+  primitive: move
+  arm: left
+  controller: traditional
+  executor: curobo
+  motion_role: approach
+  object: microwave
+  depends_on: []
+  geometry:
+    demonstrated_relations:
+    - name: approach
+      reference: microwave
+      controlled: left_ee
+      source: demo_open_microwave_left_pregrasp
+      T_reference_controlled:
+      - - -0.021686
+        - -0.999713
+        - -0.0102
+        - 0.059548
+      - - 0.90463
+        - -0.023965
+        - 0.425523
+        - -0.196106
+      - - -0.425645
+        - 1.0e-06
+        - 0.90489
+        - 0.26787
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+- id: left_001_grasp
+  primitive: grasp
+  arm: left
+  controller: vla
+  executor: local_policy
+  motion_role: grasp
+  object: microwave
+  depends_on:
+  - left_000_move
+  geometry:
+    demonstrated_relations:
+    - name: precontact
+      reference: microwave
+      controlled: left_ee
+      source: demo_open_microwave_left_pregrasp
+      T_reference_controlled:
+      - - -0.021686
+        - -0.999713
+        - -0.0102
+        - 0.059548
+      - - 0.90463
+        - -0.023965
+        - 0.425523
+        - -0.196106
+      - - -0.425645
+        - 1.0e-06
+        - 0.90489
+        - 0.26787
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+- id: left_002_open_door
+  primitive: move
+  arm: left
+  controller: traditional
+  executor: curobo
+  motion_role: open_door
+  object: microwave
+  depends_on:
+  - left_001_grasp
+  geometry:
+    demonstrated_relations:
+    - name: open_20
+      reference: microwave
+      controlled: left_ee
+      source: demo_open_microwave_left_open_20
+      T_reference_controlled:
+      - - 0.144927
+        - -0.958189
+        - 0.246718
+        - 0.012425
+      - - 0.485324
+        - 0.286136
+        - 0.826188
+        - -0.149329
+      - - -0.862239
+        - 1.0e-06
+        - 0.506501
+        - 0.28621
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+    - name: open_40
+      reference: microwave
+      controlled: left_ee
+      source: demo_open_microwave_left_open_40
+      T_reference_controlled:
+      - - 0.287807
+        - -0.822871
+        - 0.489949
+        - -0.0438
+      - - 0.416785
+        - 0.568228
+        - 0.709512
+        - -0.179196
+      - - -0.86224
+        - 1.0e-06
+        - 0.506501
+        - 0.28621
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+    - name: open_60
+      reference: microwave
+      controlled: left_ee
+      source: demo_open_microwave_left_open_60
+      T_reference_controlled:
+      - - 0.402515
+        - -0.607005
+        - 0.685221
+        - -0.106503
+      - - 0.307449
+        - 0.794698
+        - 0.523383
+        - -0.190228
+      - - -0.86224
+        - 1.0e-06
+        - 0.506501
+        - 0.28621
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+    - name: open_78
+      reference: microwave
+      controlled: left_ee
+      source: demo_open_microwave_left_open_78
+      T_reference_controlled:
+      - - 0.472308
+        - -0.361189
+        - 0.804032
+        - -0.163405
+      - - 0.182943
+        - 0.932493
+        - 0.311431
+        - -0.183118
+      - - -0.86224
+        - 1.0e-06
+        - 0.506501
+        - 0.28621
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+demo_microwave_variants:
+- demo_width_x_m: 0.22373
+  demo_height_z_m: 0.19955
+  hinge_rel_xy_m:
+  - -0.10998
+  - 0.01323
+  hinge_rot_sign: -1.0
+  left_approach:
+  - - -0.02168637697078557
+    - -0.9997127888854863
+    - -0.01020003885699558
+    - 0.05954781568243782
+  - - 0.904630275622034
+    - -0.023965386251548426
+    - 0.425522883861511
+    - -0.19610601321352658
+  - - -0.4256451168307748
+    - 7.857065571492683e-07
+    - 0.9048901781528513
+    - 0.26787033300781304
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+- demo_width_x_m: 0.18902
+  demo_height_z_m: 0.1934
+  hinge_rel_xy_m:
+  - -0.09444
+  - 0.00473
+  hinge_rot_sign: -1.0
+  left_approach:
+  - - 0.0034516508609883645
+    - -0.999172656097162
+    - -0.040522702452774506
+    - 0.05007516379995778
+  - - 0.6547716328230219
+    - -0.02836998876010982
+    - 0.7552941497112399
+    - -0.1420460956119837
+  - - -0.7558188903147416
+    - -0.0291401277535549
+    - 0.6541319882087244
+    - 0.2826860076932233
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0

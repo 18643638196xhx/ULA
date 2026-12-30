@@ -16,7 +16,7 @@ from pathlib import Path
 
 import numpy as np
 
-ROOT = Path("/data1/xuhuixin/ula")
+ROOT = Path(__file__).resolve().parents[1]
 RELATIONS_DIR = ROOT / "rules" / "placement_relations"
 
 # An extracted relation is only trusted when its samples agreed closely.

@@ -1,6 +1,12 @@
 """Live RoboTwin runner for compiled move_container_pot rules (unified vision + single template, zero CAD, zero truth)."""
 from __future__ import annotations
 
+try:  # 场景不稳定异常：RoboTwin 在 setup 阶段抛出
+    from envs.utils.create_actor import UnStableError
+except Exception:  # pragma: no cover
+    class UnStableError(Exception):
+        pass
+
 import json
 import os
 import time
@@ -24,6 +30,7 @@ from adapters.primitive_executors import RuntimeContext
 from adapters.rule_compiler import CompiledRulePlan, CompiledStage, remap_single_arm_plan
 from adapters.rule_runtime import CompiledRuleRunner
 from adapters.runtime_frame_calibration import FrameCalibration
+from adapters.tabletop_template_matching import estimate_template_first
 from adapters.unified_perception import (
     PERCEPTION_SPEC,
     UnifiedPerceptionWorker,
@@ -53,6 +60,12 @@ def run_place_container_plate_compiled_episodes(
     worldla_asset_checkpoint: Path = DEFAULT_WORLDLA_ASSET_CKPT,
     right_plan: CompiledRulePlan | None = None,
 ) -> dict[str, Any]:
+    extra_obs_stride = int(os.environ.get("ULA_CONTAINER_EXTRA_OBS_STRIDE", "0"))
+    if extra_obs_stride < 0:
+        raise ValueError("ULA_CONTAINER_EXTRA_OBS_STRIDE must be nonnegative")
+    extra_obs_mode = os.environ.get("ULA_CONTAINER_EXTRA_OBS_MODE", "full")
+    if extra_obs_mode not in ("full", "render", "picture"):
+        raise ValueError("ULA_CONTAINER_EXTRA_OBS_MODE must be full, render, or picture")
     output_dir = Path(output_dir).resolve()
     worldla_model_dir = Path(worldla_model_dir).resolve()
     worldla_asset_checkpoint = Path(worldla_asset_checkpoint).resolve()
@@ -90,7 +103,18 @@ def run_place_container_plate_compiled_episodes(
         "support_cad": None,
         "object_hints": None,
         "support_hints": None,
-        "object_template": f"{DEFAULT_CONTAINER_TEMPLATE}#container_points_world",
+        "object_template": (
+            ",".join(
+                f"{ULA_ROOT}/derived/pointcloud_templates/place_container_plate/container_bank.npz#{k}"
+                for k in (
+                    "bowl_1_points_world", "bowl_2_points_world", "bowl_3_points_world", "bowl_5_points_world",
+                    "cup_1_points_world", "cup_2_points_world", "cup_3_points_world", "cup_4_points_world",
+                    "cup_5_points_world", "cup_6_points_world", "cup_7_points_world",
+                )
+            )
+            if (ULA_ROOT / "derived/pointcloud_templates/place_container_plate/container_bank.npz").is_file()
+            else f"{DEFAULT_CONTAINER_TEMPLATE}#container_points_world"
+        ),
         "support_template": f"{DEFAULT_CONTAINER_TEMPLATE}#plate_points_world",
     })
     worker = UnifiedPerceptionWorker(
@@ -99,15 +123,52 @@ def run_place_container_plate_compiled_episodes(
     )
     policy = WorldLA(ULA_ROOT, worldla_model_dir, worldla_asset_checkpoint, chunk_steps=10)
 
+    render_count = 0
+
+    def install_extra_observation_hook(task: Any) -> None:
+        original_update_render = task._update_render
+        reading_observation = False
+
+        def update_render() -> None:
+            nonlocal reading_observation, render_count
+            original_update_render()
+            if reading_observation:
+                return
+            render_count += 1
+            if render_count % extra_obs_stride != 0:
+                return
+            reading_observation = True
+            try:
+                if extra_obs_mode == "full":
+                    task.get_obs()
+                else:
+                    original_update_render()
+                    if extra_obs_mode == "picture":
+                        task.cameras.update_picture()
+            except Exception as exc:
+                print(f"[extra-observation] capture failed: {exc}", flush=True)
+            finally:
+                reading_observation = False
+
+        task._update_render = update_render
+
     rows: list[dict[str, Any]] = []
     try:
-        for ep_idx in range(episodes):
-            ep_seed = seed + ep_idx
+        skip_unstable = os.environ.get("ULA_SKIP_UNSTABLE", "1") != "0"
+        max_unstable_retries = int(os.environ.get("ULA_UNSTABLE_RETRIES", "20"))
+        ep_idx = 0
+        seed_cursor = seed
+        unstable_retries = 0
+        while ep_idx < episodes:
+            ep_seed = seed_cursor
+            seed_cursor += 1
             ep_dir = output_dir / f"episode_{ep_idx:03d}_seed{ep_seed}"
             ep_dir.mkdir(parents=True, exist_ok=True)
             t0 = time.perf_counter()
             task = place_container_plate()
             try:
+                if extra_obs_stride:
+                    install_extra_observation_hook(task)
                 task.setup_demo(now_ep_num=ep_idx, seed=ep_seed, **cfg)
                 task.step_lim = max(400, pickup_steps + 200)
                 if not task.get_instruction():
@@ -127,7 +188,14 @@ def run_place_container_plate_compiled_episodes(
                         depth = depth * 1000.0
                     intr = np.asarray(cam["intrinsic_cv"], dtype=float)
                     ext = np.asarray(cam["extrinsic_cv"], dtype=float)
-                    est = perception.estimate(rgb, depth, intr, ext)
+                    # ULA_SKIP_TEMPLATE=1 复现历史失败：跳过 3D 模板初筛，走裸感知
+                    # （默认关闭，正常评测不受影响）
+                    if os.environ.get("ULA_SKIP_TEMPLATE") == "1":
+                        est = perception.estimate(rgb, depth, intr, ext)
+                    else:
+                        est = estimate_template_first(
+                            "place_container_plate", perception, rgb, depth, intr, ext,
+                    )
                     pts = np.asarray(est.cup_points_world, dtype=float)
                     container_xyz = np.median(pts, axis=0) if len(pts) else np.asarray(est.cup_world_center, dtype=float)
                     ppts = np.asarray(est.coaster_points_world, dtype=float)
@@ -269,11 +337,17 @@ def run_place_container_plate_compiled_episodes(
                     "final_evaluation": final_eval,
                 }
                 rows.append(row)
+                ep_idx += 1
                 (ep_dir / "result.json").write_text(
                     json.dumps({"summary": row, "compiled_run": run_result}, indent=2, default=str),
                     encoding="utf-8",
                 )
             except Exception as exc:
+                if skip_unstable and type(exc).__name__ == "UnStableError" and unstable_retries < max_unstable_retries:
+                    unstable_retries += 1
+                    print(f"[{ep_seed}] UnStableError，跳过该 seed 继续 ({unstable_retries}/{max_unstable_retries})", flush=True)
+                    continue
+                ep_idx += 1
                 # 场景不稳定（UnStableError）等问题不应终止整轮评测：
                 # 记录一条失败样本，继续下一个 seed。
                 failed = {
@@ -315,5 +389,9 @@ def run_place_container_plate_compiled_episodes(
         "official_success_count": sum(1 for r in rows if r["task_success"]),
         "rows": rows,
     }
+    if extra_obs_stride:
+        summary["extra_observation_stride"] = extra_obs_stride
+        summary["extra_observation_mode"] = extra_obs_mode
+        summary["extra_observation_attempts"] = render_count // extra_obs_stride
     (output_dir / "live_summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
     return summary

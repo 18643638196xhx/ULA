@@ -1,0 +1,122 @@
+schema: ula_demo_primitives_v1
+task: place_object_stand
+description: pick up the object and place it on the display stand
+geometry_schema_version: 1
+active_arms:
+- right
+bindings:
+  object: object
+  target: stand
+  object_arm: right
+stages:
+- id: object_approach
+  primitive: move
+  arm: right
+  object: object
+  reference: object
+  controller: traditional
+  depends_on: []
+  geometry:
+    demonstrated_relations:
+    - name: approach
+      reference: object
+      controlled: recorded_ee
+      T_reference_controlled:
+      - - -0.004201968285344804
+        - -0.9891326719071651
+        - -0.14696564506142923
+        - 0.02951325342603414
+      - - 0.028505147039918244
+        - -0.1470256989840235
+        - 0.9887218519029973
+        - 0.01245447571318184
+      - - -0.9995848138376064
+        - -3.469945756873205e-05
+        - 0.028813169578962405
+        - 0.21036290302035288
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+- id: object_grasp
+  primitive: grasp
+  arm: right
+  object: object
+  reference: object
+  controller: vla
+  executor: local_policy
+  depends_on:
+  - object_approach
+  geometry:
+    demonstrated_relations:
+    - name: precontact
+      reference: object
+      controlled: recorded_ee
+      T_reference_controlled:
+      - - -0.004201968285344804
+        - -0.9891326719071651
+        - -0.14696564506142923
+        - 0.02951325342603414
+      - - 0.028505147039918244
+        - -0.1470256989840235
+        - 0.9887218519029973
+        - 0.01245447571318184
+      - - -0.9995848138376064
+        - -3.469945756873205e-05
+        - 0.028813169578962405
+        - 0.21036290302035288
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+    - name: attachment
+      reference: recorded_ee
+      controlled: object
+      T_reference_controlled:
+      - - -0.00420196828534476
+        - 0.028505147039918174
+        - -0.9995848138376057
+        - 0.11278316739336003
+      - - -0.9891326719071645
+        - -0.14702569898402337
+        - -3.46994575686987e-05
+        - 0.031027574374424965
+      - - -0.14696564506142917
+        - 0.9887218519029968
+        - 0.028813169578962444
+        - -0.011234226948458735
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+- id: object_place
+  primitive: place
+  arm: right
+  object: object
+  reference: stand
+  controller: traditional
+  depends_on:
+  - object_grasp
+  geometry:
+    gripper_open_value: 1.0
+    demonstrated_relations:
+    - name: goal
+      reference: stand
+      controlled: object
+      T_reference_controlled:
+      - - 0.9999856822595192
+        - 0.0033709833463830734
+        - 0.0041559291670437625
+        - -0.02437876393762151
+      - - -0.0033517078428474357
+        - 0.9999836350403064
+        - -0.0046363462026763344
+        - -0.007491385060028027
+      - - -0.004171490201267711
+        - 0.0046223503602911605
+        - 0.9999806160854553
+        - 0.06246047059430959
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0

@@ -1,0 +1,142 @@
+schema: ula_demo_primitives_v1
+task: place_phone_stand
+description: pick up the phone and place it on the phone stand
+geometry_schema_version: 1
+active_arms:
+- right
+bindings:
+  object: phone
+  target: stand
+  object_arm: right
+stages:
+- id: phone_approach
+  primitive: move
+  arm: right
+  object: phone
+  reference: phone
+  controller: traditional
+  depends_on: []
+  geometry:
+    demonstrated_relations:
+    - name: approach
+      reference: phone
+      controlled: recorded_ee
+      T_reference_controlled:
+      - - -0.01784384836742764
+        - -0.8221706406636939
+        - -0.5689613648624057
+        - 0.004017861049584487
+      - - 0.02581695729104877
+        - -0.5692411061980798
+        - 0.8217652023118397
+        - 0.00035425172341824185
+      - - -0.9995074195781002
+        - -2.5397593228615456e-05
+        - 0.03138339629947412
+        - 0.20117378941492037
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+- id: phone_grasp
+  primitive: grasp
+  arm: right
+  object: phone
+  reference: phone
+  controller: vla
+  executor: local_policy
+  depends_on:
+  - phone_approach
+  geometry:
+    demonstrated_relations:
+    - name: precontact
+      reference: phone
+      controlled: recorded_ee
+      T_reference_controlled:
+      - - -0.01784384836742764
+        - -0.8221706406636939
+        - -0.5689613648624057
+        - 0.004017861049584487
+      - - 0.02581695729104877
+        - -0.5692411061980798
+        - 0.8217652023118397
+        - 0.00035425172341824185
+      - - -0.9995074195781002
+        - -2.5397593228615456e-05
+        - 0.03138339629947412
+        - 0.20117378941492037
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+    - name: attachment
+      reference: recorded_ee
+      controlled: phone
+      T_reference_controlled:
+      - - -0.01784384836742763
+        - 0.025816957291048808
+        - -0.9995074195781003
+        - 0.14116679837188562
+      - - -0.8221706406636938
+        - -0.5692411061980798
+        - -2.5397593228579003e-05
+        - 0.0035086075106238613
+      - - -0.5689613648624057
+        - 0.8217652023118396
+        - 0.0313833962994741
+        - -0.0024356170128719823
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+- id: phone_place
+  primitive: place
+  arm: right
+  object: phone
+  reference: stand
+  controller: traditional
+  depends_on:
+  - phone_grasp
+  geometry:
+    gripper_open_value: 1.0
+    demonstrated_relations:
+    - name: goal
+      reference: stand
+      controlled: phone
+      T_reference_controlled:
+      - - 0.8313334904240198
+        - 0.5556118030086777
+        - 0.01342207349343009
+        - 0.0006856460217572044
+      - - -0.2465928242326417
+        - 0.39039196186623054
+        - -0.8870096364455158
+        - 0.013489945384181606
+      - - -0.49807289299497737
+        - 0.7340910300961879
+        - 0.46155579597263424
+        - 0.07328776359728531
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+    - name: place_ee
+      reference: stand
+      controlled: recorded_ee
+      T_reference_controlled:
+      - - -0.013905444600018857
+        - -0.9997754066768333
+        - -0.015992961409600964
+        - 0.006117499887787425
+      - - 0.9010516104349383
+        - -0.019463244031214688
+        - 0.43327494442257597
+        - -0.11258504491867433
+      - - -0.43348890867365997
+        - -0.008385602897500372
+        - 0.9011198853210183
+        - 0.136706209677101
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0

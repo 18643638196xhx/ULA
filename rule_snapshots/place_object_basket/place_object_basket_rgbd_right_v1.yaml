@@ -1,0 +1,451 @@
+schema: ula_demo_primitives_v1
+task: place_object_basket
+description: use one arm to pick up the object, put it into the basket, and use another
+  arm to lift the basket
+geometry_schema_version: 1
+frame_count: 243
+frequency_hz: 15.0
+frame_indexing: zero_based_inclusive_reference_frames
+source_demo:
+  path: /root/autodl-tmp/workspace/ULA/results/place_can_basket_clean_rgbd_right_v1_wyRTD4/aloha_agilex/data/episode_0000000.hdf5
+  sha256: fa4f56c5d8b9019a826aca94aa7f92d32bfed295844d0bd1ecc8fa3e183166c1
+  recorded_pose_convention: xyz_wxyz_world_recorded_EE
+  controller_labels_present: false
+official_success:
+  available: true
+  path: /root/autodl-tmp/workspace/ULA/tra_pipe/RoboTwin/envs/place_can_basket.py
+  sha256: 9f24e5ac98146babe93c68cb46baaf1d7bf21e38dbfc7c0b29e7020ae764e7f0
+  methods:
+  - "def check_success(self):\n        can_p = self.can.get_pose().p\n        basket_p\
+    \ = self.basket.get_pose().p\n        basket_axis = (self.basket.get_pose().to_transformation_matrix()[:3,\
+    \ :3] @ np.array([[0, 1, 0]]).T)\n        can_contact_table = not self.check_actors_contact(\"\
+    071_can\", \"table\")\n        can_contact_basket = self.check_actors_contact(\"\
+    071_can\", \"110_basket\")\n        return (basket_p[2] - self.start_height >\
+    \ 0.02 and \\\n                can_p[2] - self.object_start_height > 0.02 and\
+    \ \\\n                np.dot(basket_axis.reshape(3), [0, 0, 1]) > 0.5 and \\\n\
+    \                np.sum(np.sqrt(np.power(can_p - basket_p, 2))) < 0.15 and \\\n\
+    \                can_contact_table and can_contact_basket)"
+  use: static_task_goal_reference_only
+  method_executed: false
+active_arms:
+- right
+- left
+bindings:
+  object: object
+  target: basket
+  object_arm: right
+  basket_arm: left
+stages:
+- id: object_approach
+  primitive: move
+  arm: right
+  demo_frames:
+  - 0
+  - 36
+  object: object
+  reference: object
+  controller: traditional
+  depends_on: []
+  geometry:
+    demonstrated_relations:
+    - name: approach
+      reference: object
+      controlled: recorded_ee
+      frame: 36
+      T_reference_controlled: &id001
+      - - 0.0008640683236423308
+        - -0.9333624016376516
+        - -0.35893436808855084
+        - 0.005457053656570232
+      - - 0.0029261506274468885
+        - -0.35893060550443057
+        - 0.9333596616924948
+        - 0.001982297410456961
+      - - -0.9999953455033868
+        - -0.0018567825446285657
+        - 0.0024210184105852017
+        - 0.21603236040074358
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      source: synchronous_visual_pose_and_recorded_ee
+- id: object_grasp
+  primitive: grasp
+  arm: right
+  demo_frames:
+  - 36
+  - 71
+  object: object
+  reference: object
+  controller: vla
+  depends_on:
+  - object_approach
+  geometry:
+    demonstrated_relations:
+    - name: precontact
+      reference: object
+      controlled: recorded_ee
+      frame: 36
+      T_reference_controlled: *id001
+      source: synchronous_visual_pose_and_recorded_ee
+    - name: attachment
+      reference: recorded_ee
+      controlled: object
+      frame: 71
+      T_reference_controlled:
+      - - -0.017294506233141396
+        - 0.0450618586660469
+        - -0.9988344852615536
+        - 0.14181781611961472
+      - - -0.9334170885175403
+        - -0.3587931691685463
+        - -2.4928478437803775e-05
+        - 0.004111607548635966
+      - - -0.3583761137653987
+        - 0.9323287460180296
+        - 0.04826665961984435
+        - -0.007955046381898015
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      source: RGBD_verified_prelift_anchor
+  executor: local_policy
+- id: object_place
+  primitive: place
+  arm: right
+  demo_frames:
+  - 71
+  - 132
+  object: object
+  reference: basket
+  controller: traditional
+  depends_on:
+  - object_grasp
+  geometry:
+    demonstrated_relations:
+    - name: goal
+      reference: basket
+      controlled: object
+      frame: 118
+      T_reference_controlled:
+      - - 0.23229010937886377
+        - 0.03991988922341576
+        - 0.9718269946493285
+        - 0.021889340170103674
+      - - 0.9045150578694381
+        - 0.35850399220665174
+        - -0.23092725620710144
+        - 0.050284114938926885
+      - - -0.3576224478024314
+        - 0.9326742679072275
+        - 0.04716879065138294
+        - 0.11185225250362185
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      source: synchronous_RGBD_prerelease
+    - name: preplace_goal
+      reference: basket
+      controlled: object
+      frame: 103
+      T_reference_controlled:
+      - - 0.047666180785028954
+        - 0.044947673970363845
+        - 0.997851512908621
+        - 0.0076736478282537785
+      - - 0.7258454418921324
+        - 0.684730630597753
+        - -0.06551608966978241
+        - 0.08639933583379877
+      - - -0.6862042915151318
+        - 0.7274088741044182
+        - 1.3429752077129314e-05
+        - 0.1903341731606678
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      source: synchronous_RGBD_above_basket
+    - name: settled_goal
+      reference: basket
+      controlled: object
+      frame: 170
+      T_reference_controlled:
+      - - -0.005337997125951667
+        - 0.18208691287037565
+        - 0.983267950229245
+        - 0.00651550009517729
+      - - -0.00852923421136977
+        - -0.9832544822411685
+        - 0.18203811501006964
+        - -0.0059865492871751524
+      - - 0.9999493776939161
+        - -0.007414803705301308
+        - 0.006801671526978133
+        - -0.02747671050966316
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      source: synchronous_RGBD_postrelease
+    gripper_open_value: 1.0
+- id: object_arm_clear
+  primitive: move
+  arm: right
+  demo_frames:
+  - 132
+  - 159
+  object: object
+  reference: basket
+  controller: traditional
+  depends_on:
+  - object_place
+  geometry:
+    demonstrated_relations:
+    - name: approach
+      reference: basket
+      controlled: recorded_ee
+      frame: 159
+      T_reference_controlled:
+      - - 0.1178246201258473
+        - -0.993034419763476
+        - 7.564147808392381e-06
+        - 0.29449352937704415
+      - - 0.9930344149106645
+        - 0.11782462029850393
+        - 9.825755607008636e-05
+        - -0.30754699064994656
+      - - -9.8464378022841e-05
+        - -4.065700125247351e-06
+        - 0.9999999951441181
+        - 0.10741238150628685
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      source: synchronous_visual_pose_and_recorded_ee
+  motion_role: retreat
+- id: basket_handle_approach
+  primitive: move
+  arm: left
+  demo_frames:
+  - 159
+  - 170
+  object: basket
+  reference: basket_handle
+  controller: traditional
+  depends_on:
+  - object_arm_clear
+  geometry:
+    demonstrated_relations:
+    - name: approach
+      reference: basket_handle
+      controlled: recorded_ee
+      frame: 170
+      T_reference_controlled:
+      - - -0.0009929933061905976
+        - 0.1270071680786745
+        - 0.9919013021570893
+        - 0.00010664744344883799
+      - - -0.001141690040776299
+        - 0.991901000744438
+        - -0.1270082724314953
+        - 0.00041163327138946554
+      - - -0.9999988552534171
+        - -0.0012585622024610978
+        - -0.0008399482352403065
+        - 0.16963289180430635
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      source: synchronous_visual_pose_and_recorded_ee
+- id: basket_handle_grasp
+  primitive: grasp
+  arm: left
+  demo_frames:
+  - 170
+  - 203
+  object: basket
+  reference: basket_handle
+  controller: traditional
+  depends_on:
+  - basket_handle_approach
+  geometry:
+    demonstrated_relations:
+    - name: precontact
+      reference: basket_handle
+      controlled: recorded_ee
+      frame: 170
+      T_reference_controlled:
+      - - -0.0009929933061905976
+        - 0.1270071680786745
+        - 0.9919013021570893
+        - 0.00010664744344883799
+      - - -0.001141690040776299
+        - 0.991901000744438
+        - -0.1270082724314953
+        - 0.00041163327138946554
+      - - -0.9999988552534171
+        - -0.0012585622024610978
+        - -0.0008399482352403065
+        - 0.16963289180430635
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      source: synchronous_visual_pose_and_recorded_ee
+    - name: closure
+      reference: basket_handle
+      controlled: recorded_ee
+      frame: 189
+      T_reference_controlled:
+      - - -0.0009929933061905976
+        - 0.1270071680786745
+        - 0.9919013021570893
+        - 0.00010664744344883799
+      - - -0.001141690040776299
+        - 0.991901000744438
+        - -0.1270082724314953
+        - 0.00041163327138946554
+      - - -0.9999988552534171
+        - -0.0012585622024610978
+        - -0.0008399482352403065
+        - 0.11963289180430636
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      source: synchronous_visual_pose_and_recorded_ee
+    - name: attachment
+      reference: recorded_ee
+      controlled: basket
+      frame: 203
+      T_reference_controlled:
+      - - 0.004771352644535783
+        - 0.045367655840799596
+        - -0.9989589631198332
+        - 0.21717846521733875
+      - - 0.11768049153686294
+        - 0.9920033663096391
+        - 0.045613848138313824
+        - -0.012677273770982336
+      - - 0.9930400475839742
+        - -0.11777562156003857
+        - -0.0006056901539893794
+        - -0.0029705432356152556
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      source: synchronous_visual_pose_and_recorded_ee
+  executor: geometry_grasp
+- id: basket_lift
+  primitive: move
+  arm: left
+  demo_frames:
+  - 203
+  - 242
+  object: basket
+  reference: basket
+  controller: traditional
+  depends_on:
+  - basket_handle_grasp
+  geometry:
+    demonstrated_relations:
+    - name: lift_goal
+      reference: basket_at_grasp
+      controlled: basket
+      frame: 242
+      T_reference_controlled:
+      - - 0.9875844808965939
+        - 0.13989057106087235
+        - 0.0714669239611512
+        - -0.02316478372016837
+      - - -0.13848006527201154
+        - 0.990065866285705
+        - -0.024348551049216797
+        - 0.00520483297631133
+      - - -0.07416309469315123
+        - 0.014149506853595088
+        - 0.9971457400206526
+        - 0.04572376389074717
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      source: RGBD_measured_basket_displacement
+  motion_role: lift
+  motion:
+    delta_world_xyz_m:
+    - -0.047208623960614204
+    - 0.00044037774205207825
+    - 0.04618048667907715
+uses_CAD: false
+live_simulator_reads: 0
+runtime_requirements:
+- observe_basket_interior_and_verify_release_clearance
+- verify_can_inside_basket_from_RGBD_before_switching_arms
+- bind_traditional_geometry_grasp_for_basket_handle
+- verify_loaded_basket_moves_with_lifting_arm
+visual_input_provenance:
+  tracks: /root/autodl-tmp/workspace/ULA/results/place_can_basket_extraction_v1_MROmeA/right/final/tracks.npz
+  demo_sha256: fa4f56c5d8b9019a826aca94aa7f92d32bfed295844d0bd1ecc8fa3e183166c1
+  world_frame: world
+  units: m
+  source: clean_demo_head_RGBD_color_components_and_measured_surface_geometry
+  static_entities: []
+  uses_CAD: false
+  uses_actor_pose: false
+  uses_renderer_labels: false
+  uses_contact_truth: false
+  can_init_axes: world_aligned_cylinder_axial_yaw_unobserved
+  can_registration_prior: head_RGBD_cylinder_surface_fit; prelift_anchor_verified_by_visible_depth;
+    EE_motion_for_search_and_axis_sign_while_held
+  basket_handle_source: measured_head_RGBD_top_rail; direct_depth_matches_where_visible;
+    basket_registration_at_occlusion
+  frame_sources:
+    can:
+    - 0
+    - 36
+    - 49
+    - 63
+    - 71
+    - 103
+    - 118
+    - 132
+    - 159
+    - 170
+    - 203
+    - 242
+    basket:
+    - 0
+    - 36
+    - 49
+    - 63
+    - 71
+    - 103
+    - 118
+    - 132
+    - 159
+    - 170
+    - 189
+    - 203
+    - 242
+    basket_handle_direct_measurement:
+    - 0
+    - 36
+    - 49
+    - 63
+    - 71
+    - 103
+    - 118
+    - 132
+    - 159
+    - 170
+    - 189
+    - 203
+    - 242

@@ -1,0 +1,265 @@
+schema: ula_demo_primitives_v1
+task: hanging_mug
+description: Left arm places the mug in the middle and the right arm regrasps. CuRobo
+  replays the mug's rack-relative poses at prehang and immediately before release
+  from the successful measured Seed 0 demonstration.
+geometry_schema_version: 1
+active_arms:
+- left
+- right
+task_intents:
+- place
+bindings:
+  object: mug
+  target: rack
+  source: explicit_specification
+stages:
+- id: left_000_move
+  primitive: move
+  arm: left
+  controller: traditional
+  executor: curobo
+  motion_role: approach
+  object: mug
+  depends_on: []
+  geometry:
+    demonstrated_relations:
+    - name: approach
+      reference: mug
+      controlled: left_ee
+      source: demo_hanging_mug_left_topdown
+      T_reference_controlled:
+      - - 0.0
+        - 1.0
+        - 0.0
+        - -0.04
+      - - 0.0
+        - 0.0
+        - -1.0
+        - -0.01
+      - - -1.0
+        - 0.0
+        - 0.0
+        - 0.22
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+- id: left_001_grasp
+  primitive: grasp
+  arm: left
+  controller: vla
+  executor: local_policy
+  motion_role: grasp
+  object: mug
+  depends_on:
+  - left_000_move
+  geometry:
+    demonstrated_relations:
+    - name: precontact
+      reference: mug
+      controlled: left_ee
+      source: demo_hanging_mug_left_topdown
+      T_reference_controlled:
+      - - 0.0
+        - 1.0
+        - 0.0
+        - -0.04
+      - - 0.0
+        - 0.0
+        - -1.0
+        - -0.01
+      - - -1.0
+        - 0.0
+        - 0.0
+        - 0.22
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+- id: left_002_place
+  primitive: place
+  arm: left
+  controller: traditional
+  executor: curobo
+  motion_role: place
+  object: mug
+  reference_name: middle_slot
+  gripper_open_value: 1.0
+  depends_on:
+  - left_001_grasp
+  geometry:
+    reusable_object_goal:
+    - - 1.0
+      - 0.0
+      - 0.0
+      - 0.0
+    - - 0.0
+      - 1.0
+      - 0.0
+      - 0.0
+    - - 0.0
+      - 0.0
+      - 1.0
+      - 0.0
+    - - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+    demonstrated_relations:
+    - name: goal
+      reference: middle_slot
+      controlled: mug
+      source: demo_hanging_mug_middle_place
+      T_reference_controlled:
+      - - 1.0
+        - 0.0
+        - 0.0
+        - 0.0
+      - - 0.0
+        - 1.0
+        - 0.0
+        - 0.0
+      - - 0.0
+        - 0.0
+        - 1.0
+        - 0.0
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+- id: right_003_move
+  primitive: move
+  arm: right
+  controller: traditional
+  executor: curobo
+  motion_role: approach
+  object: mug
+  depends_on: []
+  geometry:
+    demonstrated_relations:
+    - name: approach
+      reference: mug
+      controlled: right_ee
+      source: demo_hanging_mug_right_topdown
+      T_reference_controlled:
+      - - 0.0
+        - -1.0
+        - 0.0
+        - 0.04
+      - - 0.0
+        - 0.0
+        - 1.0
+        - -0.01
+      - - -1.0
+        - 0.0
+        - 0.0
+        - 0.22
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+- id: right_004_grasp
+  primitive: grasp
+  arm: right
+  controller: vla
+  executor: local_policy
+  motion_role: grasp
+  object: mug
+  depends_on:
+  - right_003_move
+  geometry:
+    demonstrated_relations:
+    - name: precontact
+      reference: mug
+      controlled: right_ee
+      source: demo_hanging_mug_right_topdown
+      T_reference_controlled:
+      - - 0.0
+        - -1.0
+        - 0.0
+        - 0.04
+      - - 0.0
+        - 0.0
+        - 1.0
+        - -0.01
+      - - -1.0
+        - 0.0
+        - 0.0
+        - 0.22
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+- id: right_005_place
+  primitive: place
+  arm: right
+  controller: traditional
+  executor: curobo
+  motion_role: place
+  object: mug
+  reference_name: rack_hook
+  gripper_open_value: 1.0
+  depends_on:
+  - right_004_grasp
+  geometry:
+    reusable_object_goal:
+    - - 0.03476995156623719
+      - -0.044063578654791456
+      - -0.9984234830492592
+      - 0.011958202467959856
+    - - 0.0007648126187103305
+      - 0.9990284332633997
+      - -0.04406364252912341
+      - -0.04318410677086642
+    - - 0.999395049782487
+      - 0.0007684838379168408
+      - 0.034769870618842784
+      - -0.05290239765475217
+    - - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+    demonstrated_relations:
+    - name: prehang
+      reference: rack_hook
+      controlled: mug
+      source: seed0_prehang_rgbd_attachment_and_measured_wrist
+      T_reference_controlled:
+      - - 0.03384726554602077
+        - -0.04466312976470813
+        - -0.9984285489982132
+        - 0.010504697879369678
+      - - 0.0010632997496804702
+        - 0.9990020032861745
+        - -0.04465273590556227
+        - 0.05569408440152288
+      - - 0.9994264515254231
+        - 0.0004497441833282633
+        - 0.03386097638093258
+        - -0.05624585278245937
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+    - name: goal
+      reference: rack_hook
+      controlled: mug
+      source: seed0_prerelease_rgbd_attachment_and_measured_wrist
+      T_reference_controlled:
+      - - 0.03476995156623719
+        - -0.044063578654791456
+        - -0.9984234830492592
+        - 0.011958202467959856
+      - - 0.0007648126187103305
+        - 0.9990284332633997
+        - -0.04406364252912341
+        - -0.04318410677086642
+      - - 0.999395049782487
+        - 0.0007684838379168408
+        - 0.034769870618842784
+        - -0.05290239765475217
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0

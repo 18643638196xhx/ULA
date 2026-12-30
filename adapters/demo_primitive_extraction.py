@@ -481,11 +481,21 @@ def _keyframe_geometry(stage, tracks, visual, object_name, target, initial_refer
                     reusable_object_goal=None, object_to_hand=None,
                     relation_template=GEOMETRY_TEMPLATES[stage['primitive']],
                     demonstrated_relations=[])
-    reference = initial_reference or (object_name if stage['primitive'] == 'grasp' else target)
+    is_dynamic_target_hold = (
+        stage['primitive'] == 'move'
+        and stage.get('gripper_state') == 'closed_candidate'
+        and object_name is not None
+        and target is not None
+        and object_name == target
+    )
+    reference = (
+        'workspace_origin' if is_dynamic_target_hold
+        else (initial_reference or (object_name if stage['primitive'] == 'grasp' else target))
+    )
     stage['object'], stage['reference'] = object_name, reference
-    current_reference = visual.pose(reference, end)
+    current_reference = np.eye(4) if reference == 'workspace_origin' else visual.pose(reference, end)
     reference_pose = current_reference
-    reference_scope = 'current_visual_pose'
+    reference_scope = 'workspace_origin' if reference == 'workspace_origin' else 'current_visual_pose'
     if reference_pose is None and initial_reference:
         reference_pose = visual.initial(reference)
         reference_scope = 'initial_visual_anchor_fallback'
@@ -517,6 +527,13 @@ def _keyframe_geometry(stage, tracks, visual, object_name, target, initial_refer
                 reference_pose, pose_matrix(poses[end]),
                 'initial_visual_anchor' if reference_scope.startswith('initial_')
                 else 'synchronous_visual_pose'))
+        elif stage.get('gripper_state') == 'closed_candidate' and is_dynamic_target_hold:
+            obj = visual.pose(object_name, end)
+            if obj is not None:
+                relation = relation_record('held_transport', 'workspace_origin', object_name, end,
+                                           np.eye(4), obj, 'synchronous_visual_pose')
+                geometry['demonstrated_relations'].append(relation)
+                geometry['reusable_object_goal'] = relation['T_reference_controlled']
         elif stage.get('gripper_state') == 'closed_candidate' and target:
             obj, support = visual.pose(object_name, end), visual.pose(target, end)
             if obj is not None and support is not None:
@@ -624,18 +641,28 @@ def extract_rule(task, description, arm_tracks, grippers, frequency, library, *,
         stages, local_episodes = _arm_stages(arm, arm_tracks[arm], detected[arm], frequency, definitions, config)
         leaves.extend(stages)
         episodes.extend(local_episodes)
+    dynamic_entities = [entity for entity in visual.entities if entity not in visual.static_entities]
     for episode in episodes:
         motions = _episode_motions(episode, leaves)
         episode['object'] = object_name
         episode['object_binding_source'] = 'declared_or_description_candidate' if object_name else 'unresolved'
-        if object_name is None and motions:
+        if motions and (object_name is None or len(dynamic_entities) > 1):
             matches = []
-            first, last = episode['grasp']['demo_frames'][1], motions[0]['demo_frames'][1]
-            for entity in visual.entities:
-                if entity == target: continue
-                evidence = visual.follow_evidence(entity, arm_tracks[episode['arm']], first, last)
+            first = episode['grasp']['demo_frames'][1]
+            candidate_ends = [motions[0]['demo_frames'][1]]
+            if motions[-1]['demo_frames'][1] != candidate_ends[0]:
+                candidate_ends.append(motions[-1]['demo_frames'][1])
+            search_entities = dynamic_entities if len(dynamic_entities) > 1 else [
+                entity for entity in visual.entities if entity != target
+            ]
+            for entity in search_entities:
+                supported = any(
+                    visual.follow_evidence(entity, arm_tracks[episode['arm']], first, last).get('supported')
+                    for last in candidate_ends
+                )
                 obj = visual.pose(entity, first)
-                if not evidence.get('supported') or obj is None: continue
+                if not supported or obj is None:
+                    continue
                 distance = float(np.linalg.norm(obj[:3, 3]-arm_tracks[episode['arm']][first, :3]))
                 matches.append((distance, entity))
             matches.sort()
@@ -659,7 +686,10 @@ def extract_rule(task, description, arm_tracks, grippers, frequency, library, *,
         selected_episode = local[-1] if local and stage['demo_frames'][0] >= local[-1]['grasp']['demo_frames'][0] else (local[0] if local else None)
         stage['object'] = selected_episode['object'] if selected_episode else object_name
         stage['object_binding_source'] = selected_episode['object_binding_source'] if selected_episode else 'declared_or_unresolved'
-        stage['object_candidates'] = [entity for entity in visual.entities if entity != target] if stage['object'] is None else [stage['object']]
+        stage['object_candidates'] = (
+            [entity for entity in visual.entities if entity in dynamic_entities or entity != target]
+            if stage['object'] is None else [stage['object']]
+        )
 
     visual_events = []
     for stage in leaves:
@@ -911,6 +941,35 @@ def extract_rule(task, description, arm_tracks, grippers, frequency, library, *,
         edges.add((group['children'][0]['id'], group['children'][1]['id']))
         for stage_id in group.get('receiver_after_transfer', []):
             edges.add((group['children'][1]['id'], stage_id))
+    # Cross-arm dependency when placing onto a dynamically held target:
+    # the placing arm must wait until the target-holding arm finishes positioning the target.
+    for group in roots:
+        if group['primitive'] != 'place':
+            continue
+        place_ref = (group.get('object_goal') or {}).get('reference')
+        place_arm = group.get('arm')
+        release_child = next((c for c in group.get('children', []) if c['primitive'] == 'release'), None)
+        if not place_ref or not place_arm or release_child is None or not group.get('children'):
+            continue
+        release_start = release_child['demo_frames'][0]
+        target_moves = [
+            stage for stage in leaves
+            if stage['arm'] != place_arm
+            and stage['primitive'] == 'move'
+            and stage.get('object') == place_ref
+            and stage.get('gripper_state') == 'closed_candidate'
+        ]
+        prior_target_moves = [
+            stage for stage in target_moves
+            if (stage.get('recognition', {}).get('active_bout') or stage['demo_frames'])[1] <= release_start
+        ]
+        if not prior_target_moves:
+            prior_target_moves = [
+                stage for stage in target_moves if stage['demo_frames'][0] < release_start
+            ]
+        if prior_target_moves:
+            last_target_move = max(prior_target_moves, key=lambda s: (s['demo_frames'][0], s['demo_frames'][1]))
+            edges.add((last_target_move['id'], group['children'][0]['id']))
     for stage in leaves:
         stage['depends_on'] = sorted(left for left, right in edges if right == stage['id'])
     observed = []

@@ -2,6 +2,7 @@
 
 import json
 import os
+import pathlib
 from pathlib import Path
 import select
 import subprocess
@@ -35,16 +36,22 @@ class PerceptionWorker:
     def _launch_spec(self):
         environment = os.environ.copy()
         env_root = self.robotwin / ".conda_envs/RoboTwin_yzy"
+        python_bin = env_root / "bin/python"
+        if not python_bin.exists():
+            import sys as _sys
+            python_bin = pathlib.Path(_sys.executable)
         fp_root = self.robotwin / "third_party/FoundationPose"
         paths = [self.root, self.robotwin]
         if self.backend == "foundationpose":
             paths.extend((fp_root, fp_root / "mycpp/build"))
         environment["PYTHONPATH"] = os.pathsep.join(map(str, paths))
-        environment["LD_LIBRARY_PATH"] = str(env_root / "lib") + ":/usr/local/cuda-12.4/lib64:/usr/lib/x86_64-linux-gnu:/usr/lib"
+        lib_dirs = ([str(env_root / "lib")] if (env_root / "lib").exists() else [])
+        lib_dirs += ["/usr/local/cuda-12.8/lib64", "/usr/lib/x86_64-linux-gnu", "/usr/lib"]
+        environment["LD_LIBRARY_PATH"] = ":".join(lib_dirs)
         environment["WARP_CACHE_PATH"] = str(self.root / ".runtime_cache/warp_vision")
         environment["PYTHONUNBUFFERED"] = "1"
         environment["PYTHONDONTWRITEBYTECODE"] = "1"
-        command = [str(env_root / "bin/python"),
+        command = [str(python_bin),
                    str(self.root / "scripts/perceive_rgbd.py"), "--serve",
                    "--debug-dir", str(self.output / "debug"),
                    "--backend", self.backend,
@@ -118,6 +125,10 @@ class PerceptionWorker:
                         perception_subprocess_wall=time.perf_counter() - start,
                         vision_worker_pid=self.process.pid, vision_request_id=request_id,
                     )
+                    if os.environ.get("ULA_PERF_TRACE", "0") == "1":
+                        _brief = {k: round(float(v), 3) for k, v in timings.items()
+                                  if isinstance(v, (int, float))}
+                        print(f"[perf] {_brief}", flush=True)
                     estimate = SimpleNamespace(
                         cup_world_pose=values["cup_world_pose"].copy() if "cup_world_pose" in values else None,
                         cup_bounds_world=values["cup_bounds_world"].copy() if "cup_bounds_world" in values else None,

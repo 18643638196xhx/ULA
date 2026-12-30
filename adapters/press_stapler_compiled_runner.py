@@ -1,6 +1,7 @@
 """Live RoboTwin runner for compiled press_stapler rules (press primitive; 单物体无支撑)."""
 from __future__ import annotations
 
+import gc
 import json
 import os
 import time
@@ -9,7 +10,9 @@ from types import SimpleNamespace
 from typing import Any
 
 import numpy as np
+import torch
 
+from adapters.cup_target_focus import visual_table_height, world_points_image
 from adapters.pillbottle_compiled_runner import (
     _closure_attachment_for_arm,
     _load_pillbottle_script,
@@ -30,10 +33,10 @@ from adapters.worldla import WorldLA
 ULA_ROOT = Path(__file__).resolve().parents[1]
 ROBOTWIN_ROOT = ULA_ROOT / "tra_pipe/RoboTwin"
 DEFAULT_STAPLER_TEMPLATE = (
-    ULA_ROOT / "results/demo_clean_pointcloud_templates_50_20261120/tasks/press_stapler/template.npz"
+    ULA_ROOT / "derived/pointcloud_templates/press_stapler/template.npz"
 )
-DEFAULT_WORLDLA_MODEL_DIR = ULA_ROOT / "checkpoints/worldla_100k"
-DEFAULT_WORLDLA_ASSET_CKPT = ULA_ROOT / "checkpoints/worldla_assets"
+DEFAULT_WORLDLA_MODEL_DIR = ULA_ROOT / "checkpoints/worldla_merged"
+DEFAULT_WORLDLA_ASSET_CKPT = ULA_ROOT / "checkpoints/worldla_merged/assets"
 DEFAULT_STAPLER_INSTRUCTION = "Press the stapler."
 
 
@@ -64,6 +67,7 @@ def run_press_stapler_compiled_episodes(
     os.chdir(ROBOTWIN_ROOT)
     mod = _load_pillbottle_script()
     from envs.press_stapler import press_stapler
+    from envs.utils.create_actor import UnStableError
 
     fake_args = SimpleNamespace(
         task_config=task_config_name,
@@ -100,16 +104,32 @@ def run_press_stapler_compiled_episodes(
     worker = UnifiedPerceptionWorker(ULA_ROOT, output_dir / "vision_worker")
     policy = WorldLA(ULA_ROOT, worldla_model_dir, worldla_asset_checkpoint, chunk_steps=10)
     rows: list[dict[str, Any]] = []
+    next_seed = seed
     old_cwd = os.getcwd()
     try:
         for ep_idx in range(episodes):
-            ep_seed = seed + ep_idx
+            t0 = time.perf_counter()
+            ep_seed = next_seed
+            while True:
+                task = press_stapler()
+                try:
+                    task.setup_demo(now_ep_num=ep_idx, seed=ep_seed, **cfg)
+                    next_seed = ep_seed + 1
+                    break
+                except Exception as exc:  # 按类名判定，跨模块类对象可能不一致
+                    if type(exc).__name__ != "UnStableError":
+                        raise
+                    print(f"[press_stapler] ep={ep_idx} seed={ep_seed} UnStableError ({exc}), skipping seed", flush=True)
+                    try:
+                        task.close_env()
+                    except Exception:
+                        pass
+                    ep_seed += 1
+                    if ep_seed > seed + episodes + 120:
+                        raise
             ep_dir = output_dir / f"episode_{ep_idx:03d}_seed{ep_seed}"
             ep_dir.mkdir(parents=True, exist_ok=True)
-            t0 = time.perf_counter()
-            task = press_stapler()
             try:
-                task.setup_demo(now_ep_num=ep_idx, seed=ep_seed, **cfg)
                 task.step_lim = max(400, pickup_steps + 200)
                 if not task.get_instruction():
                     task.set_instruction(fake_args.instruction)
@@ -128,7 +148,19 @@ def run_press_stapler_compiled_episodes(
                         depth = depth * 1000.0
                     intr = np.asarray(cam["intrinsic_cv"], dtype=float)
                     ext = np.asarray(cam["extrinsic_cv"], dtype=float)
-                    est = perception.estimate(rgb, depth, intr, ext)
+                    grid, valid = world_points_image(depth, intr, ext)
+                    table_z = visual_table_height(grid, valid)
+                    ws_mask = (
+                        valid
+                        & (np.abs(grid[:, :, 0]) <= 0.35)
+                        & (grid[:, :, 1] >= -0.22)
+                        & (grid[:, :, 1] <= 0.18)
+                        & (grid[:, :, 2] > table_z + 0.004)
+                        & (grid[:, :, 2] < table_z + 0.15)
+                    )
+                    rgb_m = np.where(ws_mask[..., None], rgb, 0)
+                    depth_m = np.where(ws_mask, depth, 0.0)
+                    est = perception.estimate(rgb_m, depth_m, intr, ext)
                     pts = np.asarray(est.cup_points_world, dtype=float)
                     if len(pts) >= 10:
                         zmax = float(pts[:, 2].max())
@@ -136,7 +168,7 @@ def run_press_stapler_compiled_episodes(
                         stapler_xyz = (np.concatenate([pts[topm][:, :2].mean(axis=0), [zmax]])
                                        if topm.sum() >= 10 else np.median(pts, axis=0))
                     else:
-                        stapler_xyz = np.median(pts, axis=0)
+                        raise RuntimeError(f"stapler_not_observed:n_pts={len(pts)}")
                     T_stapler = np.eye(4, dtype=float)
                     T_stapler[:3, 3] = stapler_xyz
                     if len(pts) >= 20:
@@ -187,6 +219,8 @@ def run_press_stapler_compiled_episodes(
                         ep_plan = plan
                     else:
                         ep_plan = remap_single_arm_plan(plan, chosen_arm)
+                    os.environ["ULA_PRESS_CLOSE_GRIPPER"] = "1"
+                    os.environ["ULA_PRESS_KEEP_CONTACT"] = "1"
                     backend = RoboTwinRobotBackend(task)
                     ctx = RuntimeContext(
                         robot_backend=backend,
@@ -199,6 +233,35 @@ def run_press_stapler_compiled_episodes(
                     )
                     runner = CompiledRuleRunner(ep_plan, ctx)
                     run_result = runner.run()
+                stages_list = run_result.get("stages", [])
+                controller_complete = bool(
+                    run_result.get("ok") or run_result.get("success")
+                    or (len(stages_list) > 0 and all(bool(s.get("success")) for s in stages_list))
+                )
+                task_success = bool(task.check_success())
+                row = {
+                    "seed": ep_seed,
+                    "selected_arm": chosen_arm,
+                    "controller_complete": controller_complete,
+                    "task_success": task_success,
+                    "failure_stage": run_result.get("failed_stage") or run_result.get("failure_stage"),
+                    "failure_reason": run_result.get("failure_reason") or run_result.get("reason"),
+                    "elapsed_s": round(time.perf_counter() - t0, 3),
+                    "final_evaluation": {
+                        "stage_success_tag": bool(getattr(task, "stage_success_tag", False)),
+                        # 仅用于诊断，不参与控制
+                        "_diag_stapler_contact_point": np.asarray(task.stapler.get_contact_point(2)[:3], float).tolist(),
+                        "_diag_final_ee": [list(task.get_arm_pose(chosen_arm))],
+                        "_diag_gripper_contacts": [
+                            np.asarray(x, float).tolist()
+                            for x in task.get_gripper_actor_contact_position("048_stapler")],
+                    },
+                }
+                rows.append(row)
+                (ep_dir / "result.json").write_text(
+                    json.dumps({"summary": row, "compiled_run": run_result}, indent=2, default=str),
+                    encoding="utf-8")
+                print(f"[press_stapler ep={ep_idx} seed={ep_seed} arm={chosen_arm}] success={task_success} ctrl={controller_complete} reason={row['failure_reason']}", flush=True)
             except Exception as exc:
                 failed = {
                     "seed": ep_seed, "selected_arm": None,
@@ -213,41 +276,14 @@ def run_press_stapler_compiled_episodes(
                     json.dumps({"summary": failed, "compiled_run": {"stages": [], "error": str(exc)}},
                                indent=2, default=str), encoding="utf-8")
                 print(f"[{ep_seed}] 异常，记为失败: {type(exc).__name__}: {exc}", flush=True)
-                continue
             finally:
                 try:
-                    task.close_env()
+                    task.close_env(clear_cache=True)
                 except Exception:
                     pass
-
-            stages_list = run_result.get("stages", [])
-            controller_complete = bool(
-                run_result.get("ok") or run_result.get("success")
-                or (len(stages_list) > 0 and all(bool(s.get("success")) for s in stages_list))
-            )
-            task_success = bool(task.check_success())
-            row = {
-                "seed": ep_seed,
-                "selected_arm": chosen_arm,
-                "controller_complete": controller_complete,
-                "task_success": task_success,
-                "failure_stage": run_result.get("failed_stage") or run_result.get("failure_stage"),
-                "failure_reason": run_result.get("failure_reason") or run_result.get("reason"),
-                "elapsed_s": round(time.perf_counter() - t0, 3),
-                "final_evaluation": {
-                    "stage_success_tag": bool(getattr(task, "stage_success_tag", False)),
-                    # 仅用于诊断，不参与控制
-                    "_diag_stapler_contact_point": np.asarray(task.stapler.get_contact_point(2)[:3], float).tolist(),
-                    "_diag_final_ee": [list(task.get_arm_pose(chosen_arm))],
-                    "_diag_gripper_contacts": [
-                        np.asarray(x, float).tolist()
-                        for x in task.get_gripper_actor_contact_position("048_stapler")],
-                },
-            }
-            rows.append(row)
-            (ep_dir / "result.json").write_text(
-                json.dumps({"summary": row, "compiled_run": run_result}, indent=2, default=str),
-                encoding="utf-8")
+                gc.collect()
+                if torch.cuda.is_available():
+                    torch.cuda.empty_cache()
     finally:
         try:
             worker.close()

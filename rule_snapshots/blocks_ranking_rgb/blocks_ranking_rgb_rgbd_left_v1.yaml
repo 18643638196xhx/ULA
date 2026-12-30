@@ -1,0 +1,79 @@
+schema: ula_demo_primitives_v1
+task: blocks_ranking_rgb
+description: pick and rank the red, green, and blue blocks left to right
+geometry_schema_version: 1
+active_arms:
+- left
+task_intents:
+- place
+bindings:
+  object: block
+  target: slot
+  source: explicit_specification
+stages:
+- id: left_000_move
+  primitive: move
+  arm: left
+  controller: traditional
+  executor: curobo
+  motion_role: approach
+  object: block
+  depends_on: []
+  geometry:
+    demonstrated_relations:
+    - name: approach
+      reference: block
+      controlled: left_ee
+      source: demo_blocks_ranking_rgb_topdown
+      T_reference_controlled:
+      - [0.0, -1.0, 0.0, 0.0]
+      - [0.0, 0.0, 1.0, 0.0]
+      - [-1.0, 0.0, 0.0, 0.20]
+      - [0.0, 0.0, 0.0, 1.0]
+- id: left_001_grasp
+  primitive: grasp
+  arm: left
+  controller: vla
+  executor: local_policy
+  motion_role: grasp
+  object: block
+  depends_on:
+  - left_000_move
+  geometry:
+    demonstrated_relations:
+    - name: precontact
+      reference: block
+      controlled: left_ee
+      source: demo_blocks_ranking_rgb_topdown
+      T_reference_controlled:
+      - [0.0, -1.0, 0.0, 0.0]
+      - [0.0, 0.0, 1.0, 0.0]
+      - [-1.0, 0.0, 0.0, 0.20]
+      - [0.0, 0.0, 0.0, 1.0]
+- id: left_002_place
+  primitive: place
+  arm: left
+  controller: traditional
+  executor: curobo
+  motion_role: place
+  object: block
+  reference_name: slot
+  gripper_open_value: 1.0
+  depends_on:
+  - left_001_grasp
+  geometry:
+    reusable_object_goal:
+    - [1.0, 0.0, 0.0, 0.0]
+    - [0.0, 1.0, 0.0, 0.0]
+    - [0.0, 0.0, 1.0, 0.0]
+    - [0.0, 0.0, 0.0, 1.0]
+    demonstrated_relations:
+    - name: goal
+      reference: slot
+      controlled: block
+      source: demo_blocks_ranking_rgb_topdown
+      T_reference_controlled:
+      - [1.0, 0.0, 0.0, 0.0]
+      - [0.0, 1.0, 0.0, 0.0]
+      - [0.0, 0.0, 1.0, 0.0]
+      - [0.0, 0.0, 0.0, 1.0]

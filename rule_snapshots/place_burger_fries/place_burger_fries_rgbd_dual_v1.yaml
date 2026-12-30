@@ -1,0 +1,424 @@
+schema: ula_demo_primitives_v1
+task: place_burger_fries
+description: Use left arm to place hamburg on left side of tray and right arm to place
+  french fries on right side of tray
+geometry_schema_version: 1
+frame_count: 241
+frequency_hz: 15.0
+frame_indexing: zero_based_inclusive_reference_frames
+active_arms:
+- left
+- right
+task_intents:
+- place
+bindings:
+  object: hamburg
+  target: tray
+  source: explicit_specification
+stages:
+- id: left_000_move
+  primitive: move
+  arm: left
+  controller: traditional
+  executor: curobo
+  motion_role: approach
+  object: hamburg
+  reference: hamburg
+  demo_frames:
+  - 0
+  - 38
+  depends_on: []
+  missing_geometry: []
+  geometry:
+    controlled_frame: recorded_ee
+    requires_runtime_tool_frame_reconciliation: true
+    principal_axis_alignment: short_xy
+    demonstrated_relations:
+    - name: approach
+      reference: hamburg
+      controlled: recorded_ee
+      frame: 38
+      T_reference_controlled:
+      - - -8.059097166626672e-05
+        - -0.9999986795218547
+        - -0.0016231018582379964
+        - -0.004037831036386885
+      - - -0.0052449300034970725
+        - -0.0016226568447148815
+        - 0.9999849287334399
+        - 0.0073075347038762395
+      - - -0.9999862420125358
+        - 8.910281269330911e-05
+        - -0.005244792306189766
+        - 0.18783162015622934
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      source: visual_track
+- id: left_001_grasp
+  primitive: grasp
+  arm: left
+  controller: vla
+  executor: local_policy
+  object: hamburg
+  reference: hamburg
+  demo_frames:
+  - 38
+  - 63
+  depends_on:
+  - left_000_move
+  missing_geometry: []
+  geometry:
+    controlled_frame: recorded_ee
+    requires_runtime_tool_frame_reconciliation: true
+    object_to_hand:
+    - - 1.9085109199758788e-05
+      - 0.038101936350627634
+      - -0.9992738573995076
+      - 0.12729934378350294
+    - - -0.9999999932507596
+      - 0.0001152486703696299
+      - -1.4704589196644936e-05
+      - -0.0033661448099925884
+    - - 0.00011460471007882183
+      - 0.9992738509358067
+      - 0.03810193829300197
+      - -0.01078421507691267
+    - - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+    demonstrated_relations:
+    - name: precontact
+      reference: hamburg
+      controlled: recorded_ee
+      frame: 38
+      T_reference_controlled:
+      - - -8.059097166626672e-05
+        - -0.9999986795218547
+        - -0.0016231018582379964
+        - -0.004037831036386885
+      - - -0.0052449300034970725
+        - -0.0016226568447148815
+        - 0.9999849287334399
+        - 0.0073075347038762395
+      - - -0.9999862420125358
+        - 8.910281269330911e-05
+        - -0.005244792306189766
+        - 0.18783162015622934
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      source: visual_track
+    - name: attachment
+      reference: recorded_ee
+      controlled: hamburg
+      frame: 63
+      T_reference_controlled:
+      - - 1.9085109199758788e-05
+        - 0.038101936350627634
+        - -0.9992738573995076
+        - 0.12729934378350294
+      - - -0.9999999932507596
+        - 0.0001152486703696299
+        - -1.4704589196644936e-05
+        - -0.0033661448099925884
+      - - 0.00011460471007882183
+        - 0.9992738509358067
+        - 0.03810193829300197
+        - -0.01078421507691267
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      source: visual_track
+- id: left_002_place
+  primitive: place
+  arm: left
+  controller: traditional
+  executor: curobo_place
+  object: hamburg
+  reference: tray
+  demo_frames:
+  - 63
+  - 124
+  depends_on:
+  - left_001_grasp
+  missing_geometry: []
+  geometry:
+    controlled_frame: recorded_ee
+    requires_runtime_tool_frame_reconciliation: true
+    object_to_hand:
+    - - 1.9085109199758788e-05
+      - 0.038101936350627634
+      - -0.9992738573995076
+      - 0.12729934378350294
+    - - -0.9999999932507596
+      - 0.0001152486703696299
+      - -1.4704589196644936e-05
+      - -0.0033661448099925884
+    - - 0.00011460471007882183
+      - 0.9992738509358067
+      - 0.03810193829300197
+      - -0.01078421507691267
+    - - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+    demonstrated_relations:
+    - name: place
+      reference: tray
+      controlled: hamburg
+      frame: 122
+      T_reference_controlled: &id001
+      - - 1.0
+        - 0.0
+        - 0.0
+        - -0.06542276684229857
+      - - 0.0
+        - 1.0
+        - 0.0
+        - 0.0033635309152666992
+      - - 0.0
+        - 0.0
+        - 1.0
+        - 0.04229880598317304
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      source: visual_track
+    - name: preplace
+      reference: tray
+      controlled: hamburg
+      frame: 122
+      T_reference_controlled:
+      - - 1.0
+        - 0.0
+        - 0.0
+        - -0.06542276684229857
+      - - 0.0
+        - 1.0
+        - 0.0
+        - 0.0033635309152666992
+      - - 0.0
+        - 0.0
+        - 1.0
+        - 0.04229880598317304
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      source: visual_track
+    - name: goal
+      reference: tray
+      controlled: hamburg
+      frame: 122
+      T_reference_controlled: *id001
+      source: visual_track
+    reusable_object_goal: *id001
+- id: right_000_move
+  primitive: move
+  arm: right
+  controller: traditional
+  executor: curobo
+  motion_role: approach
+  object: frenchfries
+  reference: frenchfries
+  demo_frames:
+  - 0
+  - 38
+  depends_on: []
+  missing_geometry: []
+  geometry:
+    controlled_frame: recorded_ee
+    requires_runtime_tool_frame_reconciliation: true
+    demonstrated_relations:
+    - name: approach
+      reference: frenchfries
+      controlled: recorded_ee
+      frame: 38
+      T_reference_controlled:
+      - - 0.0014504648431908351
+        - -0.9999062932867782
+        - -0.0136125235439426
+        - 0.007372968646865596
+      - - 0.019167664862257794
+        - -0.013582237532103025
+        - 0.9997240236422
+        - -0.005577345334401573
+      - - -0.9998152313180007
+        - -0.0017109848384060933
+        - 0.01914616816535125
+        - 0.18978920154063095
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      source: visual_track
+- id: right_001_grasp
+  primitive: grasp
+  arm: right
+  controller: vla
+  executor: local_policy
+  object: frenchfries
+  reference: frenchfries
+  demo_frames:
+  - 38
+  - 63
+  depends_on:
+  - right_000_move
+  missing_geometry: []
+  geometry:
+    controlled_frame: recorded_ee
+    requires_runtime_tool_frame_reconciliation: true
+    object_to_hand:
+    - - -0.0010989337407851948
+      - 0.07040365341624225
+      - -0.9975179787503978
+      - 0.13349427961513105
+    - - -0.9998761369197167
+      - -0.015738828802641203
+      - -9.29649883931458e-06
+      - 0.006251860472275356
+    - - -0.015700419202591416
+      - 0.9973944128846756
+      - 0.07041222893287861
+      - -0.005641124086396199
+    - - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+    demonstrated_relations:
+    - name: precontact
+      reference: frenchfries
+      controlled: recorded_ee
+      frame: 38
+      T_reference_controlled:
+      - - 0.0014504648431908351
+        - -0.9999062932867782
+        - -0.0136125235439426
+        - 0.007372968646865596
+      - - 0.019167664862257794
+        - -0.013582237532103025
+        - 0.9997240236422
+        - -0.005577345334401573
+      - - -0.9998152313180007
+        - -0.0017109848384060933
+        - 0.01914616816535125
+        - 0.18978920154063095
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      source: visual_track
+    - name: attachment
+      reference: recorded_ee
+      controlled: frenchfries
+      frame: 63
+      T_reference_controlled:
+      - - -0.0010989337407851948
+        - 0.07040365341624225
+        - -0.9975179787503978
+        - 0.13349427961513105
+      - - -0.9998761369197167
+        - -0.015738828802641203
+        - -9.29649883931458e-06
+        - 0.006251860472275356
+      - - -0.015700419202591416
+        - 0.9973944128846756
+        - 0.07041222893287861
+        - -0.005641124086396199
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      source: visual_track
+- id: right_002_place
+  primitive: place
+  arm: right
+  controller: traditional
+  executor: curobo_place
+  object: frenchfries
+  reference: tray
+  demo_frames:
+  - 63
+  - 210
+  depends_on:
+  - right_001_grasp
+  - left_002_place
+  missing_geometry: []
+  geometry:
+    controlled_frame: recorded_ee
+    requires_runtime_tool_frame_reconciliation: true
+    object_to_hand:
+    - - -0.0010989337407851948
+      - 0.07040365341624225
+      - -0.9975179787503978
+      - 0.13349427961513105
+    - - -0.9998761369197167
+      - -0.015738828802641203
+      - -9.29649883931458e-06
+      - 0.006251860472275356
+    - - -0.015700419202591416
+      - 0.9973944128846756
+      - 0.07041222893287861
+      - -0.005641124086396199
+    - - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+    demonstrated_relations:
+    - name: place
+      reference: tray
+      controlled: frenchfries
+      frame: 208
+      T_reference_controlled: &id002
+      - - 1.0
+        - 0.0
+        - 0.0
+        - 0.06651352365167136
+      - - 0.0
+        - 1.0
+        - 0.0
+        - 0.00685733342423922
+      - - 0.0
+        - 0.0
+        - 1.0
+        - 0.027734365900214497
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      source: visual_track
+    - name: preplace
+      reference: tray
+      controlled: frenchfries
+      frame: 208
+      T_reference_controlled:
+      - - 1.0
+        - 0.0
+        - 0.0
+        - 0.06651352365167136
+      - - 0.0
+        - 1.0
+        - 0.0
+        - 0.00685733342423922
+      - - 0.0
+        - 0.0
+        - 1.0
+        - 0.027734365900214497
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      source: visual_track
+    - name: goal
+      reference: tray
+      controlled: frenchfries
+      frame: 208
+      T_reference_controlled: *id002
+      source: visual_track
+    reusable_object_goal: *id002

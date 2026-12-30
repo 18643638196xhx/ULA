@@ -157,7 +157,7 @@ class FocusedCupPerception(GroundedPointCloudPerception):
         model_dir = _os.environ.get("ULA_KNOWN_OBJECT_ASSET")
         if not model_dir:
             return None
-        root = _Path("/data1/xuhuixin/ula/tra_pipe/RoboTwin/assets/objects") / model_dir
+        root = _Path(__file__).resolve().parents[1] / "tra_pipe/RoboTwin/assets/objects" / model_dir
         for name in ("model_data0.json",):
             path = root / name
             if not path.is_file():
@@ -227,7 +227,7 @@ class FocusedCupPerception(GroundedPointCloudPerception):
         import json as _json
         from pathlib import Path as _Path
         scale = spec.get("scale", 1.0)
-        path = _Path("/data1/xuhuixin/ula/tra_pipe/RoboTwin/assets/objects") / model_dir / "model_data0.json"
+        path = _Path(__file__).resolve().parents[1] / "tra_pipe/RoboTwin/assets/objects" / model_dir / "model_data0.json"
         try:
             meta = _json.loads(path.read_text())
             extents = [abs(float(v)) for v in meta["extents"]]

@@ -1,0 +1,171 @@
+schema: ula_demo_primitives_v1
+task: open_microwave
+description: approach microwave handle with left arm (CuRobo), grasp handle (WorldLA),
+  and pull door open along circular hinge arc (CuRobo)
+geometry_schema_version: 1
+active_arms:
+- left
+task_intents:
+- pull
+bindings:
+  object: microwave
+  source: explicit_specification
+stages:
+- id: left_000_move
+  primitive: move
+  arm: left
+  controller: traditional
+  executor: curobo
+  motion_role: approach
+  object: microwave
+  depends_on: []
+  geometry:
+    demonstrated_relations:
+    - name: approach
+      reference: microwave
+      controlled: left_ee
+      source: demo_open_microwave_left_pregrasp
+      T_reference_controlled:
+      - - -0.021686
+        - -0.999713
+        - -0.0102
+        - 0.059548
+      - - 0.90463
+        - -0.023965
+        - 0.425523
+        - -0.196106
+      - - -0.425645
+        - 1.0e-06
+        - 0.90489
+        - 0.26787
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+- id: left_001_grasp
+  primitive: grasp
+  arm: left
+  controller: vla
+  executor: local_policy
+  motion_role: grasp
+  object: microwave
+  depends_on:
+  - left_000_move
+  geometry:
+    demonstrated_relations:
+    - name: precontact
+      reference: microwave
+      controlled: left_ee
+      source: demo_open_microwave_left_pregrasp
+      T_reference_controlled:
+      - - -0.021686
+        - -0.999713
+        - -0.0102
+        - 0.059548
+      - - 0.90463
+        - -0.023965
+        - 0.425523
+        - -0.196106
+      - - -0.425645
+        - 1.0e-06
+        - 0.90489
+        - 0.26787
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+- id: left_002_open_door
+  primitive: move
+  arm: left
+  controller: traditional
+  executor: curobo
+  motion_role: open_door
+  object: microwave
+  depends_on:
+  - left_001_grasp
+  geometry:
+    demonstrated_relations:
+    - name: open_20
+      reference: microwave
+      controlled: left_ee
+      source: demo_open_microwave_left_open_20
+      T_reference_controlled:
+      - - 0.144927
+        - -0.958189
+        - 0.246718
+        - 0.012425
+      - - 0.485324
+        - 0.286136
+        - 0.826188
+        - -0.149329
+      - - -0.862239
+        - 1.0e-06
+        - 0.506501
+        - 0.28621
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+    - name: open_40
+      reference: microwave
+      controlled: left_ee
+      source: demo_open_microwave_left_open_40
+      T_reference_controlled:
+      - - 0.287807
+        - -0.822871
+        - 0.489949
+        - -0.0438
+      - - 0.416785
+        - 0.568228
+        - 0.709512
+        - -0.179196
+      - - -0.86224
+        - 1.0e-06
+        - 0.506501
+        - 0.28621
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+    - name: open_60
+      reference: microwave
+      controlled: left_ee
+      source: demo_open_microwave_left_open_60
+      T_reference_controlled:
+      - - 0.402515
+        - -0.607005
+        - 0.685221
+        - -0.106503
+      - - 0.307449
+        - 0.794698
+        - 0.523383
+        - -0.190228
+      - - -0.86224
+        - 1.0e-06
+        - 0.506501
+        - 0.28621
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+    - name: open_78
+      reference: microwave
+      controlled: left_ee
+      source: demo_open_microwave_left_open_78
+      T_reference_controlled:
+      - - 0.472308
+        - -0.361189
+        - 0.804032
+        - -0.163405
+      - - 0.182943
+        - 0.932493
+        - 0.311431
+        - -0.183118
+      - - -0.86224
+        - 1.0e-06
+        - 0.506501
+        - 0.28621
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0

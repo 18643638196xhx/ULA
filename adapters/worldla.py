@@ -1,4 +1,8 @@
-"""Reuse the user's WorldLA adapter while keeping runtime writes inside ULA."""
+"""Reuse the WorldLA adapter while keeping runtime writes inside ULA.
+
+Adapted to the public WorldLA package, whose RoboTwin plug-in exposes the same
+get_model / reset_model / eval interface the ULA runtime expects.
+"""
 
 import importlib
 import os
@@ -30,29 +34,18 @@ class WorldLA:
     def load(self):
         if self.model is not None:
             return
-        workspace = self.root / "external/wam_vla"
-        pi05 = self.root / "external/pi05"
-        for path in (workspace, pi05, pi05 / "src"):
-            sys.path.insert(0, str(path))
-        common = importlib.import_module("experiments.oracle_shared_kv_multi_task4.common")
-        original = common.configure_pi_runtime
+        cache = self.root / ".runtime_cache"
+        cache.mkdir(parents=True, exist_ok=True)
+        os.environ.setdefault("OPENPI_RUNTIME_CACHE_DIR", str(cache))
+        from worldla.integrations import robotwin as integration
 
-        def local_runtime(*_args, **_kwargs):
-            cache = self.root / ".runtime_cache"
-            cache.mkdir(parents=True, exist_ok=True)
-            os.environ["OPENPI_RUNTIME_CACHE_DIR"] = str(cache)
-            return cache
-
-        # Both imported WorldLA modules call this helper during import. Override
-        # only in this process; no linked source or checkpoint file is changed.
-        common.configure_pi_runtime = local_runtime
-        try:
-            self.module = importlib.import_module(
-                "experiments.stage_relation_router_multi_task4.closed_loop_policy"
-            )
-        finally:
-            common.configure_pi_runtime = original
-        self.model = self.module.get_model(self.args)
+        args = dict(
+            model_dir=str(self.args["model_dir"]),
+            inference_seed=int(self.args.get("inference_seed", 20260901)),
+            old_plan_weight=float(self.args.get("tail_blend_start", 0.75)),
+        )
+        self.module = integration
+        self.model = integration.get_model(args)
 
     def reset(self):
         self.module.reset_model(self.model)

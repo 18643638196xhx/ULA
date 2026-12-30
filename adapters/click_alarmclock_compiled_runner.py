@@ -30,10 +30,10 @@ from adapters.worldla import WorldLA
 ULA_ROOT = Path(__file__).resolve().parents[1]
 ROBOTWIN_ROOT = ULA_ROOT / "tra_pipe/RoboTwin"
 DEFAULT_ALARM_TEMPLATE = (
-    ULA_ROOT / "results/demo_clean_pointcloud_templates_50_20261120/tasks/click_alarmclock/template.npz"
+    ULA_ROOT / "derived/pointcloud_templates/click_alarmclock/template.npz"
 )
-DEFAULT_WORLDLA_MODEL_DIR = ULA_ROOT / "checkpoints/worldla_100k"
-DEFAULT_WORLDLA_ASSET_CKPT = ULA_ROOT / "checkpoints/worldla_assets"
+DEFAULT_WORLDLA_MODEL_DIR = ULA_ROOT / "checkpoints/worldla_merged"
+DEFAULT_WORLDLA_ASSET_CKPT = ULA_ROOT / "checkpoints/worldla_merged/assets"
 DEFAULT_ALARM_INSTRUCTION = "Click the alarm clock."
 
 
@@ -64,6 +64,7 @@ def run_click_alarmclock_compiled_episodes(
     os.chdir(ROBOTWIN_ROOT)
     mod = _load_pillbottle_script()
     from envs.click_alarmclock import click_alarmclock
+    from envs.utils.create_actor import UnStableError
 
     fake_args = SimpleNamespace(
         task_config=task_config_name,
@@ -100,16 +101,32 @@ def run_click_alarmclock_compiled_episodes(
     worker = UnifiedPerceptionWorker(ULA_ROOT, output_dir / "vision_worker")
     policy = WorldLA(ULA_ROOT, worldla_model_dir, worldla_asset_checkpoint, chunk_steps=10)
     rows: list[dict[str, Any]] = []
+    next_seed = seed
     old_cwd = os.getcwd()
     try:
         for ep_idx in range(episodes):
-            ep_seed = seed + ep_idx
+            t0 = time.perf_counter()
+            ep_seed = next_seed
+            while True:
+                task = click_alarmclock()
+                try:
+                    task.setup_demo(now_ep_num=ep_idx, seed=ep_seed, **cfg)
+                    next_seed = ep_seed + 1
+                    break
+                except Exception as exc:  # 按类名判定，跨模块类对象可能不一致
+                    if type(exc).__name__ != "UnStableError":
+                        raise
+                    print(f"[click_alarmclock] ep={ep_idx} seed={ep_seed} UnStableError ({exc}), skipping seed", flush=True)
+                    try:
+                        task.close_env()
+                    except Exception:
+                        pass
+                    ep_seed += 1
+                    if ep_seed > seed + episodes + 120:
+                        raise
             ep_dir = output_dir / f"episode_{ep_idx:03d}_seed{ep_seed}"
             ep_dir.mkdir(parents=True, exist_ok=True)
-            t0 = time.perf_counter()
-            task = click_alarmclock()
             try:
-                task.setup_demo(now_ep_num=ep_idx, seed=ep_seed, **cfg)
                 task.step_lim = max(400, pickup_steps + 200)
                 if not task.get_instruction():
                     task.set_instruction(fake_args.instruction)

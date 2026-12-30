@@ -1,0 +1,163 @@
+schema: ula_demo_primitives_v1
+task: stack_blocks_three
+description: stack the red, green, and blue blocks into a three-block tower
+geometry_schema_version: 1
+active_arms:
+- left
+- right
+bindings:
+  object: block1
+  target: table
+  object_arm: left
+stages:
+- id: stack_three_blocks
+  primitive: place
+  arm: left
+  object: block1
+  reference: table
+  controller: vla
+  executor: local_policy
+  depends_on: []
+  geometry:
+    gripper_open_value: 1.0
+    demonstrated_relations:
+    - name: left_approach
+      reference: block
+      controlled: recorded_ee
+      T_reference_controlled:
+      - - 0.009617898029111505
+        - -0.44921178440672366
+        - 0.8933735326209462
+        - -0.004342352902503843
+      - - 0.02082689601797738
+        - 0.8933110435730304
+        - 0.4489561446652888
+        - 0.0072784192620274635
+      - - -0.9997368335915997
+        - 0.014288183250175779
+        - 0.017947461649253538
+        - 0.21635351913967082
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+    - name: right_approach
+      reference: block
+      controlled: recorded_ee
+      T_reference_controlled:
+      - - -0.011806042504669101
+        - -0.9986977529368107
+        - 0.04963280809447457
+        - 0.011769312670026622
+      - - 0.03416261792821851
+        - 0.049204433836282424
+        - 0.9982043073575377
+        - 0.005110736170116481
+      - - -0.999346552951812
+        - 0.013480429140643013
+        - 0.03353722012206142
+        - 0.21571105776858812
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+    - name: left_attachment
+      reference: recorded_ee
+      controlled: block
+      T_reference_controlled:
+      - - 0.009738018357153811
+        - 0.004786563458838443
+        - -0.9999411281714187
+        - 0.12995524762085298
+      - - -0.44048832019344314
+        - 0.897758341489487
+        - 7.694377067446222e-06
+        - -0.0110296198018133
+      - - 0.8977055256439238
+        - 0.4404623129125797
+        - 0.010850812507195662
+        - -0.0035232605024523578
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+    - name: right_attachment
+      reference: recorded_ee
+      controlled: block
+      T_reference_controlled:
+      - - 0.0010616102926943836
+        - 0.022752019983080157
+        - -0.9997405756346374
+        - 0.1297588235102789
+      - - -0.9989507892050429
+        - 0.045796510816437486
+        - -1.8538119704235176e-05
+        - 0.00552125079343857
+      - - 0.04578420830601311
+        - 0.9986916567107834
+        - 0.022776766365359018
+        - -0.01379697298060379
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+    - name: block1_place
+      reference: table
+      controlled: block1
+      T_reference_controlled:
+      - - 1.0
+        - 0.0
+        - 0.0
+        - 0.011159534498096061
+      - - 0.0
+        - 1.0
+        - 0.0
+        - -0.1319030805495375
+      - - 0.0
+        - 0.0
+        - 1.0
+        - 0.035478972763954286
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+    - name: block2_stack
+      reference: block1
+      controlled: block2
+      T_reference_controlled:
+      - - 1.0
+        - 0.0
+        - 0.0
+        - -0.005889529860969211
+      - - 0.0
+        - 1.0
+        - 0.0
+        - -0.004569573680248129
+      - - 0.0
+        - 0.0
+        - 1.0
+        - 0.04015364606786398
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+    - name: block3_stack
+      reference: block2
+      controlled: block3
+      T_reference_controlled:
+      - - 1.0
+        - 0.0
+        - 0.0
+        - -0.008063695123010688
+      - - 0.0
+        - 1.0
+        - 0.0
+        - -0.0014296603703106425
+      - - 0.0
+        - 0.0
+        - 1.0
+        - 0.049359887877357234
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0

@@ -49,23 +49,37 @@ def _load_demo_template_module():
     return _TEMPLATE_MOD_CACHE["mod"]
 
 
+def _parse_template_specs(template_spec: str) -> list[tuple[Path, str]]:
+    specs: list[tuple[Path, str]] = []
+    for item in str(template_spec).split(","):
+        item = item.strip()
+        if not item:
+            continue
+        path_text, sep, array_name = item.partition("#")
+        array_name = array_name if sep else "points_world"
+        tpl_path = Path(path_text).resolve()
+        if tpl_path.is_file():
+            specs.append((tpl_path, array_name))
+    return specs
+
+
 def _resolve_with_demo_template(worker_output: Path, request_num: int, target_key: str, template_spec: str):
-    """Disambiguate multi-candidate unified vision output using a single clean-demo pointcloud template (zero CAD)."""
-    path_text, sep, array_name = str(template_spec).partition("#")
-    array_name = array_name if sep else "points_world"
-    tpl_path = Path(path_text).resolve()
-    if not tpl_path.is_file():
-        return None, {"template_error": f"missing_template:{tpl_path}"}
+    """Disambiguate multi-candidate unified vision output using clean-demo pointcloud template(s) (zero CAD)."""
+    specs = _parse_template_specs(template_spec)
+    if not specs:
+        return None, {"template_error": f"missing_template:{template_spec}"}
     mod = _load_demo_template_module()
-    cache_key = (str(tpl_path), array_name)
-    if cache_key not in _TEMPLATE_REC_CACHE:
-        _TEMPLATE_REC_CACHE[cache_key] = mod._template_record(target_key, tpl_path, array_name)
-    tpl = _TEMPLATE_REC_CACHE[cache_key]
+    tpls = []
+    for tpl_path, array_name in specs:
+        cache_key = (str(tpl_path), array_name)
+        if cache_key not in _TEMPLATE_REC_CACHE:
+            _TEMPLATE_REC_CACHE[cache_key] = mod._template_record(target_key, tpl_path, array_name)
+        tpls.append((array_name, _TEMPLATE_REC_CACHE[cache_key]))
 
     pred_dir = Path(worker_output) / f"request_{int(request_num):05d}" / "prediction"
     cand_files = sorted(pred_dir.glob(f"{target_key}_candidate_*.npz"))
     if not cand_files:
-        return None, {"template_error": f"no_candidates_in:{pred_dir}"}
+        return None, {"template_error": f"no_candidates_in_{pred_dir}"}
 
     best = None
     scores = []
@@ -74,13 +88,33 @@ def _resolve_with_demo_template(worker_output: Path, request_num: int, target_ke
             if "points_world" not in raw:
                 continue
             pts = np.asarray(raw["points_world"], dtype=float)
-        match = mod._match(tpl, pts)
-        rec = {"candidate": cf.name, "accepted": bool(match.get("accepted")), "cost": match.get("cost"), "reason": match.get("reason")}
-        scores.append(rec)
-        if match.get("accepted"):
-            cost = float(match["cost"])
+        cand_best = None
+        last_reason = None
+        shortlist = tpls
+        if len(tpls) > 4:
+            cand_ext = np.ptp(pts, axis=0)
+            scored = []
+            for arr_name, tpl in tpls:
+                t_ext = np.asarray(tpl["extent_m"], dtype=float)
+                pen = float(mod._shape_penalty(t_ext, cand_ext)) + 2.0 * abs(float(t_ext[2]) - float(cand_ext[2]))
+                scored.append((pen, arr_name, tpl))
+            scored.sort(key=lambda x: x[0])
+            shortlist = [(a, t) for _, a, t in scored[:4]]
+        for arr_name, tpl in shortlist:
+            match = mod._match(tpl, pts)
+            if match.get("accepted"):
+                c = float(match["cost"])
+                if cand_best is None or c < cand_best[0]:
+                    cand_best = (c, arr_name, match)
+            else:
+                last_reason = match.get("reason")
+        if cand_best is not None:
+            cost, arr_name, match = cand_best
+            scores.append({"candidate": cf.name, "accepted": True, "cost": cost, "template": arr_name, "reason": None})
             if best is None or cost < best[0]:
                 best = (cost, cf.name, pts, match)
+        else:
+            scores.append({"candidate": cf.name, "accepted": False, "cost": None, "reason": last_reason})
 
     if best is None:
         return None, {"template_error": "no_accepted_candidate", "candidate_scores": scores}
@@ -132,30 +166,70 @@ def estimate_template_pose(points_world: np.ndarray, template_spec: str) -> tupl
 
 def estimate_template_z_yaw_rotation(points_world: np.ndarray, template_spec: str) -> tuple[np.ndarray | None, dict]:
     """Estimate pure Z-axis rotation R_z(yaw) aligning a single clean-demo pointcloud template to observed points (zero CAD)."""
-    path_text, sep, array_name = str(template_spec).partition("#")
-    array_name = array_name if sep else "points_world"
-    tpl_path = Path(path_text).resolve()
-    if not tpl_path.is_file():
-        return None, {"yaw_error": f"missing_template:{tpl_path}"}
+    specs = _parse_template_specs(template_spec)
+    if not specs:
+        return None, {"yaw_error": f"missing_template:{template_spec}"}
     pts = np.asarray(points_world, dtype=float)
     if len(pts) < 20:
         return None, {"yaw_error": "too_few_points"}
     mod = _load_demo_template_module()
-    cache_key = (str(tpl_path), array_name)
-    if cache_key not in _TEMPLATE_REC_CACHE:
-        _TEMPLATE_REC_CACHE[cache_key] = mod._template_record("object", tpl_path, array_name)
-    tpl = _TEMPLATE_REC_CACHE[cache_key]
-    match = mod._match(tpl, pts)
-    if not match.get("accepted") or "demo_template_to_current_world" not in match:
-        return None, {"yaw_accepted": False, "yaw_reason": match.get("reason", "match_failed")}
+    tpl, match = None, None
+    for tpl_path, array_name in specs:
+        cache_key = (str(tpl_path), array_name)
+        if cache_key not in _TEMPLATE_REC_CACHE:
+            _TEMPLATE_REC_CACHE[cache_key] = mod._template_record("object", tpl_path, array_name)
+        t_cur = _TEMPLATE_REC_CACHE[cache_key]
+        m_cur = mod._match(t_cur, pts)
+        if m_cur.get("accepted") and "demo_template_to_current_world" in m_cur:
+            if match is None or float(m_cur["cost"]) < float(match["cost"]):
+                tpl, match = t_cur, m_cur
+    if match is None:
+        return None, {"yaw_accepted": False, "yaw_reason": "match_failed"}
     M = np.asarray(match["demo_template_to_current_world"], dtype=float)
     yaw_rad = float(np.arctan2(M[1, 0], M[0, 0]))
+
+    def _oriented_major_axis_xy(p3d: np.ndarray) -> np.ndarray | None:
+        arr = np.asarray(p3d, dtype=float)
+        if len(arr) < 20:
+            return None
+        xy = arr[:, :2] - np.mean(arr[:, :2], axis=0)
+        eigvals, eigvecs = np.linalg.eigh(np.cov(xy.T))
+        if float(eigvals[1]) / max(float(eigvals[0]), 1e-9) < 1.8:
+            return None
+        axis = eigvecs[:, 1]
+        perp = np.array([-axis[1], axis[0]], dtype=float)
+        proj = xy @ axis
+        qh, ql = np.quantile(proj, 0.7), np.quantile(proj, 0.3)
+        hi_mask = proj >= qh
+        lo_mask = proj <= ql
+        if np.sum(hi_mask) < 5 or np.sum(lo_mask) < 5:
+            return None
+        spread_hi = float(np.std((xy @ perp)[hi_mask]) + np.std(arr[hi_mask, 2]))
+        spread_lo = float(np.std((xy @ perp)[lo_mask]) + np.std(arr[lo_mask, 2]))
+        if abs(spread_hi - spread_lo) < 0.0008:
+            return None
+        # Point major axis toward the thinner (neck/cap) end
+        return axis if spread_hi < spread_lo else -axis
+
+    disambiguated = False
+    tpl_pts = tpl.get("points")
+    if tpl_pts is not None:
+        ax_tpl = _oriented_major_axis_xy(np.asarray(tpl_pts, dtype=float))
+        ax_obs = _oriented_major_axis_xy(pts)
+        if ax_tpl is not None and ax_obs is not None:
+            c0, s0 = float(np.cos(yaw_rad)), float(np.sin(yaw_rad))
+            rot_ax = np.array([c0 * ax_tpl[0] - s0 * ax_tpl[1], s0 * ax_tpl[0] + c0 * ax_tpl[1]], dtype=float)
+            if float(np.dot(rot_ax, ax_obs)) < 0.0:
+                yaw_rad = float((yaw_rad + np.pi + np.pi) % (2.0 * np.pi) - np.pi)
+                disambiguated = True
+
     c, s = float(np.cos(yaw_rad)), float(np.sin(yaw_rad))
     Rz = np.array([[c, -s, 0.0], [s, c, 0.0], [0.0, 0.0, 1.0]], dtype=float)
     return Rz, {
         "yaw_accepted": True,
         "yaw_deg": round(float(np.degrees(yaw_rad)), 2),
         "match_cost": float(match.get("cost", 0.0)),
+        "yaw_disambiguated_by_asymmetry": disambiguated,
         "uses_CAD": False,
     }
 
@@ -258,35 +332,96 @@ class UnifiedVisionPerception:
             points = points[(z >= lo) & (z <= hi)]
         return points
 
-    def estimate(self, rgb, depth, intrinsic, world_to_camera):
+    def estimate(self, rgb, depth, intrinsic, world_to_camera, *, initial_targets=None):
         self.output.mkdir(parents=True, exist_ok=True)
-        scene = self._observe(
-            rgb, depth, intrinsic, world_to_camera, self.queries, "head_camera")
-        obj = scene.targets.get("object")
-        sup = scene.targets.get("support")
+        initial_targets = initial_targets or {}
+        queries = [query for query in self.queries if query.key not in initial_targets]
+        targets = dict(initial_targets)
+        req_num = None
+        if queries:
+            scene = self._observe(rgb, depth, intrinsic, world_to_camera, queries, "head_camera")
+            targets.update({key: value for key, value in scene.targets.items() if key not in initial_targets})
+            req_num = scene.audit.get("worker_request")
+        obj = targets.get("object")
+        sup = targets.get("support")
         if obj is None:
             raise RuntimeError("Unified vision returned no object target")
-        req_num = scene.audit.get("worker_request")
         tpl_audit = {}
         obj_tpl_res = None
         sup_tpl_res = None
-        if not obj.required_available and PERCEPTION_SPEC.get("object_template") and req_num is not None:
-            obj_tpl_res, obj_tpl_info = _resolve_with_demo_template(
-                self.worker._worker.output, req_num, "object", PERCEPTION_SPEC["object_template"]
-            )
+        def _try_template_override(target_obj, role_name: str, spec_key: str):
+            spec = PERCEPTION_SPEC.get(spec_key)
+            if not spec or req_num is None or role_name in initial_targets:
+                return None, None
+            if not target_obj.required_available:
+                res_t, info_t = _resolve_with_demo_template(
+                    self.worker._worker.output, req_num, role_name, spec
+                )
+                return res_t, info_t
+            # Even when VLM returned ok, check 3D extent/diameter & template match cost against all candidates
+            if len(target_obj.points) < 10:
+                return None, None
+            try:
+                _specs = _parse_template_specs(spec)
+                if not _specs:
+                    return None, None
+                _mod = _load_demo_template_module()
+                _pts = np.asarray(target_obj.points, dtype=float)
+                _obs_ext = np.sort(_pts.max(axis=0) - _pts.min(axis=0))
+                _obs_d = float(np.linalg.norm(_obs_ext))
+                _size_bad = True
+                _cur_ok = False
+                _cur_cost = float("inf")
+                for _tpl_p, _arr in _specs:
+                    _ck = (str(_tpl_p), _arr)
+                    if _ck not in _TEMPLATE_REC_CACHE:
+                        _TEMPLATE_REC_CACHE[_ck] = _mod._template_record(role_name, _tpl_p, _arr)
+                    _tpl = _TEMPLATE_REC_CACHE[_ck]
+                    _raw_ext = _tpl.get("extent_m")
+                    _tpl_ext = np.sort(np.asarray([0.0, 0.0, 0.0] if _raw_ext is None else _raw_ext, dtype=float))
+                    _tpl_d = float(_tpl.get("diameter_m") or 0.0)
+                    _sb = bool(_tpl_d > 0.02 and (_obs_d > 1.65 * _tpl_d or _obs_d < 0.45 * _tpl_d))
+                    if not _sb and _tpl_ext.size == 3 and float(_tpl_ext[2]) > 0.02:
+                        _ratios = _obs_ext / np.maximum(_tpl_ext, 0.012)
+                        if float(_ratios.max()) > 1.85 or float(_ratios.min()) < 0.35:
+                            _sb = True
+                    if not _sb:
+                        _size_bad = False
+                    _cm = _mod._match(_tpl, _pts)
+                    if bool(_cm.get("accepted")):
+                        _cur_ok = True
+                        _cur_cost = min(_cur_cost, float(_cm["cost"]))
+                res_t, info_t = _resolve_with_demo_template(
+                    self.worker._worker.output, req_num, role_name, spec
+                )
+                if res_t is not None:
+                    _cand_cost = float(info_t.get("selected_cost", float("inf")))
+                    if _size_bad or not _cur_ok or _cand_cost < 0.85 * _cur_cost:
+                        info_t["override_reason"] = (
+                            "size_mismatch" if _size_bad else ("cur_rejected" if not _cur_ok else "better_template_cost")
+                        )
+                        info_t["cur_accepted"] = _cur_ok
+                        if _cur_ok:
+                            info_t["cur_cost"] = _cur_cost
+                        return res_t, info_t
+            except Exception:
+                pass
+            return None, None
+
+        obj_tpl_res, obj_tpl_info = _try_template_override(obj, "object", "object_template")
+        if obj_tpl_info is not None:
             tpl_audit["object"] = obj_tpl_info
         if obj_tpl_res is None and not obj.required_available:
             raise RuntimeError(
                 f"Unified vision could not localize the object: {obj.status}")
 
-        if sup is not None and not sup.required_available and PERCEPTION_SPEC.get("support_template") and req_num is not None:
-            sup_tpl_res, sup_tpl_info = _resolve_with_demo_template(
-                self.worker._worker.output, req_num, "support", PERCEPTION_SPEC["support_template"]
-            )
-            tpl_audit["support"] = sup_tpl_info
-        if sup is not None and sup_tpl_res is None and not sup.required_available:
-            raise RuntimeError(
-                f"Unified vision could not localize the support: {sup.status}")
+        if sup is not None:
+            sup_tpl_res, sup_tpl_info = _try_template_override(sup, "support", "support_template")
+            if sup_tpl_info is not None:
+                tpl_audit["support"] = sup_tpl_info
+            if sup_tpl_res is None and not sup.required_available:
+                raise RuntimeError(
+                    f"Unified vision could not localize the support: {sup.status}")
 
         if obj_tpl_res is not None:
             obj_points = np.asarray(obj_tpl_res["points"], float)
@@ -336,6 +471,15 @@ class UnifiedVisionPerception:
             timings_s=dict(),
             object_pose_world=obj_pose,
         )
+        if initial_targets:
+            estimate.observation_audit["initial_template_matches"] = {
+                key: target.assignment["template_match"] for key, target in initial_targets.items()
+            }
+        self._save_head_estimate(estimate, rgb, depth, intrinsic, world_to_camera)
+        return estimate
+
+    def _save_head_estimate(self, estimate, rgb, depth, intrinsic, world_to_camera):
+        self.output.mkdir(parents=True, exist_ok=True)
         np.savez_compressed(
             self.output / "rgbd.npz", rgb=np.asarray(rgb), depth=np.asarray(depth),
             intrinsic=np.asarray(intrinsic), world_to_camera=np.asarray(world_to_camera))
@@ -346,10 +490,9 @@ class UnifiedVisionPerception:
             coaster_points_world=estimate.coaster_points_world,
             observation_audit_json=np.asarray(json.dumps(estimate.observation_audit)),
             timings_json=np.asarray(json.dumps(estimate.timings_s)))
-        if obj_pose is not None:
-            saved["object_pose_world"] = obj_pose
+        if estimate.object_pose_world is not None:
+            saved["object_pose_world"] = estimate.object_pose_world
         np.savez(self.reference_path, **saved)
-        return estimate
 
     def supplementary(self, camera, label, *, cup_only=True, refine_cup=False):
         """Wrist/close view used by the trial lift and reobservation.
@@ -391,19 +534,23 @@ class UnifiedVisionPerception:
             object_pose_world=pose,
         )
 
-    def support_only(self, camera, label="support_only"):
-        """Localize only the support when the held object is self-occluded."""
+    def support_only(self, camera, label="support_only", *, initial_target=None, save=False):
+        """Localize the support independently of the grasped object."""
         if len(self.queries) < 2:
             raise RuntimeError("This task has no support query")
-        scene = self._observe(
-            camera["rgb"], camera["depth"], camera["intrinsic_cv"],
-            camera["extrinsic_cv"], [self.queries[1]], label)
-        sup = scene.targets.get("support")
+        rgb, depth, intrinsic, extrinsic = (
+            camera[key] for key in ("rgb", "depth", "intrinsic_cv", "extrinsic_cv")
+        )
+        if initial_target is None:
+            scene = self._observe(rgb, depth, intrinsic, extrinsic, [self.queries[1]], label)
+            sup = scene.targets.get("support")
+        else:
+            sup = initial_target
         if sup is None or not sup.required_available:
             status = "not_returned" if sup is None else sup.status
             raise RuntimeError(f"Unified vision could not localize the support: {status}")
         points = self._trim_surface(np.asarray(sup.points, float))
-        return SupportPlacementEstimate(
+        estimate = SupportPlacementEstimate(
             cup_points_world=np.empty((0, 3)),
             cup_bounds_world=np.full((2, 3), np.nan),
             coaster_world_center=np.asarray(sup.geometry.get("position_world"), float),
@@ -414,6 +561,13 @@ class UnifiedVisionPerception:
                 support_status=sup.status, camera=str(label)),
             timings_s=dict(),
         )
+        if initial_target is not None:
+            estimate.observation_audit["initial_template_matches"] = {
+                "support": sup.assignment["template_match"],
+            }
+        if save:
+            self._save_head_estimate(estimate, rgb, depth, intrinsic, extrinsic)
+        return estimate
 
     def placement_observation(self, task, arm):
         """Independently recover object and support from bounded real views.
@@ -621,3 +775,157 @@ def validate_pointcloud_against_template(
             if z_lo > float(table_height_m) + max_float_above:
                 return False, {"reason": "floating_above_support_plane", "z_lo": round(z_lo, 4), "table_height_m": round(float(table_height_m), 4)}
     return True, {"reason": "ok", "n_points": int(len(pts)), "cand_ext": [round(float(v), 4) for v in cand_ext]}
+
+
+def estimate_vertical_cylinder_center(points_world: np.ndarray) -> np.ndarray:
+    """Estimate the true XY axis center and median Z of a standing symmetric object from front-view points.
+
+    A front (-Y) camera sees both left/right edges of a vertical cylinder (full X diameter)
+    but only the front half-surface in Y, which biases np.median(points) ~2-3 cm toward -Y.
+    Uses trimmed 2%-98% bounds to recover radius rad_x = 0.5 * (q98_x - q02_x) and places
+    the axis center at [0.5 * (q02_x + q98_x), max(q02_y + rad_x, 0.5 * (q02_y + q98_y)), median_z].
+    """
+    pts = np.asarray(points_world, dtype=float)
+    if pts.ndim != 2 or pts.shape[1] != 3 or len(pts) < 10:
+        return np.median(pts, axis=0) if len(pts) > 0 else np.zeros(3, dtype=float)
+    q02, q98 = np.quantile(pts, (0.02, 0.98), axis=0)
+    x_mid = 0.5 * float(q02[0] + q98[0])
+    rad_x = 0.5 * float(q98[0] - q02[0])
+    y_mid = 0.5 * float(q02[1] + q98[1])
+    y_cyl = max(float(q02[1]) + rad_x, y_mid)
+    z_med = float(np.median(pts[:, 2]))
+    return np.array([x_mid, y_cyl, z_med], dtype=float)
+
+
+def estimate_local_contact_alignment(
+    points_world: np.ndarray,
+    template_spec: str,
+    demo_approach_relations: list[tuple[str, np.ndarray]],
+    *,
+    symmetric_180: bool = False,
+    tcp_offset_m: float = 0.13,
+    patch_radius_m: float = 0.035,
+    max_local_shift_m: float = 0.045,
+    obs_origin: np.ndarray | None = None,
+) -> tuple[np.ndarray, dict[str, np.ndarray], dict]:
+    """General local contact-surface feature alignment (zero CAD, zero runtime truth).
+
+    Given an observed object pointcloud, a demonstration pointcloud template, and the
+    demonstrated approach EE poses (in object frame) from the compiled rule:
+      1) Extracts tight local contact patches around each demonstrated TCP in the template.
+      2) Aligns Z-yaw via scale-normalized 2D XY bidirectional Chamfer on the local contact
+         patches (with a contrast gate so truly radially-symmetric objects stay at I_3).
+      3) Computes per-arm 3D local contact-surface translation refinement to absorb cross-model
+         width/height differences without task-specific geometry.
+    """
+    from scipy.spatial import cKDTree
+
+    pts = np.asarray(points_world, dtype=float)
+    if pts.ndim != 2 or pts.shape[1] != 3 or len(pts) < 30 or not demo_approach_relations:
+        return np.eye(3, dtype=float), {}, {"method": "local_contact_skip_inputs", "uses_CAD": False}
+
+    path_text, sep, array_name = str(template_spec).partition("#")
+    array_name = array_name if sep else "points_world"
+    tpl_path = Path(path_text).resolve()
+    if not tpl_path.is_file():
+        return np.eye(3, dtype=float), {}, {"method": "local_contact_missing_template", "uses_CAD": False}
+    with np.load(tpl_path, allow_pickle=True) as z:
+        if array_name not in z.files:
+            return np.eye(3, dtype=float), {}, {"method": "local_contact_missing_key", "uses_CAD": False}
+        tpl_raw = np.asarray(z[array_name], dtype=float)
+    if tpl_raw.ndim != 2 or tpl_raw.shape[1] != 3 or len(tpl_raw) < 30:
+        return np.eye(3, dtype=float), {}, {"method": "local_contact_small_template", "uses_CAD": False}
+
+    tpl_c = tpl_raw - np.median(tpl_raw, axis=0)
+    _orig = np.asarray(obs_origin, dtype=float)[:3] if obs_origin is not None else np.median(pts, axis=0)
+    obs_c = pts - _orig
+
+    # 1. Extract local contact patches around each demonstrated TCP in template frame
+    patches: list[tuple[str, np.ndarray, np.ndarray]] = []
+    for arm, T_rel in demo_approach_relations:
+        T_arr = np.asarray(T_rel, dtype=float)
+        if T_arr.shape != (4, 4):
+            continue
+        p_ee = T_arr[:3, 3]
+        p_tcp = p_ee + float(tcp_offset_m) * T_arr[:3, 0]
+        dists = np.linalg.norm(tpl_c - p_tcp, axis=1)
+        mask = dists <= float(patch_radius_m)
+        patch = tpl_c[mask] if int(mask.sum()) >= 20 else tpl_c[np.argsort(dists)[:40]]
+        patches.append((str(arm), p_tcp, patch))
+    if not patches:
+        return np.eye(3, dtype=float), {}, {"method": "local_contact_no_patches", "uses_CAD": False}
+
+    C_tpl = np.vstack([p for _, _, p in patches])
+    if len(C_tpl) > 200:
+        rng = np.random.default_rng(0)
+        C_tpl = C_tpl[rng.choice(len(C_tpl), 200, replace=False)]
+
+    # 2. Scale-normalized 2D XY contact-patch yaw alignment
+    tpl_r98 = float(np.percentile(np.linalg.norm(tpl_c[:, :2], axis=1), 98))
+    obs_r98 = float(np.percentile(np.linalg.norm(obs_c[:, :2], axis=1), 98))
+    scale_ratio = float(np.clip(obs_r98 / max(tpl_r98, 1e-4), 0.70, 1.45))
+
+    obs_xy_norm = obs_c[:, :2] / scale_ratio
+    C_xy = C_tpl[:, :2]
+    r_obs = np.linalg.norm(obs_xy_norm, axis=1)
+    outer_obs_xy = obs_xy_norm[r_obs >= np.percentile(r_obs, 95)]
+    tree_obs_xy = cKDTree(obs_xy_norm)
+
+    angles = np.arange(-90.0, 90.0, 2.0) if symmetric_180 else np.arange(-180.0, 180.0, 3.0)
+    costs = np.empty(len(angles), dtype=float)
+    for idx, deg in enumerate(angles):
+        rad = float(np.radians(deg))
+        c, sn = float(np.cos(rad)), float(np.sin(rad))
+        R2 = np.array([[c, -sn], [sn, c]], dtype=float)
+        rot_xy = C_xy @ R2.T
+        d_fwd, _ = tree_obs_xy.query(rot_xy, k=1)
+        d_bwd, _ = cKDTree(rot_xy).query(outer_obs_xy, k=1)
+        costs[idx] = float(np.mean(d_fwd) + np.mean(d_bwd))
+
+    best_i = int(np.argmin(costs))
+    best_deg = float(angles[best_i])
+    min_cost = float(costs[best_i])
+    med_cost = float(np.median(costs))
+    contrast_ratio = min_cost / max(med_cost, 1e-6)
+
+    # Contrast gate: if rotating contact patches barely changes cost, object is radially symmetric
+    if (med_cost - min_cost) < 0.005 or contrast_ratio > 0.85:
+        Rz = np.eye(3, dtype=float)
+        best_deg = 0.0
+        yaw_accepted = False
+    else:
+        rad = float(np.radians(best_deg))
+        c, sn = float(np.cos(rad)), float(np.sin(rad))
+        Rz = np.array([[c, -sn, 0.0], [sn, c, 0.0], [0.0, 0.0, 1.0]], dtype=float)
+        yaw_accepted = True
+
+    # 3. Per-arm 3D local contact-surface translation refinement
+    per_arm_shift: dict[str, np.ndarray] = {}
+    for arm, p_tcp, patch in patches:
+        p_rot = Rz @ p_tcp
+        p_exp_xy = p_rot[:2] * scale_ratio
+        d_xy = np.linalg.norm(obs_c[:, :2] - p_exp_xy, axis=1)
+        near = obs_c[d_xy <= 0.05]
+        if len(near) >= 15:
+            rn = np.linalg.norm(near[:, :2], axis=1)
+            obs_surf = near[rn >= np.percentile(rn, 60)]
+            rt = np.linalg.norm(patch[:, :2], axis=1)
+            tpl_surf = patch[rt >= np.percentile(rt, 60)]
+            tpl_anchor = Rz @ np.median(tpl_surf, axis=0)
+            obs_anchor = np.median(obs_surf, axis=0)
+            shift = np.clip(obs_anchor - tpl_anchor, -float(max_local_shift_m), float(max_local_shift_m))
+            per_arm_shift[arm] = shift.astype(float)
+        else:
+            per_arm_shift[arm] = np.zeros(3, dtype=float)
+
+    audit = {
+        "method": "local_contact_patch_alignment",
+        "yaw_accepted": yaw_accepted,
+        "yaw_deg": round(best_deg, 2),
+        "scale_ratio": round(scale_ratio, 3),
+        "min_cost_m": round(min_cost, 4),
+        "med_cost_m": round(med_cost, 4),
+        "per_arm_shift_m": {k: [round(float(v), 4) for v in arr] for k, arr in per_arm_shift.items()},
+        "uses_CAD": False,
+    }
+    return Rz, per_arm_shift, audit
